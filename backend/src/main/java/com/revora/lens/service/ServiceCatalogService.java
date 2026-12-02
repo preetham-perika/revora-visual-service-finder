@@ -1,0 +1,247 @@
+package com.revora.lens.service;
+
+import com.revora.lens.config.RevoraProperties;
+import com.revora.lens.dto.ServiceItem;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+public class ServiceCatalogService {
+
+    private final List<ServiceItem> catalog;
+    private final Map<String, ServiceItem> bySlug;
+
+    public ServiceCatalogService(RevoraProperties properties) {
+        String baseUrl = normalizeBaseUrl(properties.siteBaseUrl());
+        this.catalog = buildCatalog(baseUrl);
+        this.bySlug = this.catalog.stream()
+                .collect(Collectors.toMap(ServiceItem::slug, Function.identity()));
+    }
+
+    public List<ServiceItem> getAllServices() {
+        return catalog;
+    }
+
+    public Optional<ServiceItem> findBySlug(String slug) {
+        if (slug == null || slug.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(bySlug.get(slug.trim().toLowerCase()));
+    }
+
+    public ServiceItem getBySlugOrDefault(String slug) {
+        return findBySlug(slug).orElseGet(() -> bySlug.get("revora-shield"));
+    }
+
+    /**
+     * Matches free-text descriptions or hints to the highest-scoring Revora service.
+     */
+    public ServiceItem matchFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return bySlug.get("plumbing");
+        }
+        String normalized = text.toLowerCase();
+        ServiceItem best = null;
+        int bestScore = 0;
+
+        for (ServiceItem item : catalog) {
+            int score = 0;
+            if (normalized.contains(item.slug().replace("-", " "))
+                    || normalized.contains(item.name().toLowerCase())) {
+                score += 5;
+            }
+            for (String keyword : item.keywords()) {
+                if (normalized.contains(keyword.toLowerCase())) {
+                    score += 2;
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = item;
+            }
+        }
+        return best != null ? best : bySlug.get("revora-shield");
+    }
+
+    private String normalizeBaseUrl(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return "https://therevora.in";
+        }
+        return baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+    }
+
+    private List<ServiceItem> buildCatalog(String baseUrl) {
+        return List.of(
+                new ServiceItem(
+                        "srv-plumbing",
+                        "plumbing",
+                        "Plumbing & Leak Repair",
+                        "FIX",
+                        "Leaking pipes, dripping taps, clogged drains & basin fittings",
+                        "Background-verified Revora technicians for tap/faucet repair, sink and P-trap leaks, angle valve replacement, flush tanks, and bathroom pipework across Western Hyderabad.",
+                        299,
+                        "45 - 90 mins",
+                        "/services/plumbing",
+                        baseUrl + "/#services",
+                        List.of("pipe", "leak", "leaking", "tap", "faucet", "sink", "basin", "drain", "clog", "water", "drip", "dripping", "valve", "flush", "toilet", "p-trap", "geyser pipe", "showerhead", "moisture"),
+                        List.of("Leaking under-sink pipe or P-trap", "Dripping bathroom or kitchen faucet", "Blocked wash basin drain", "Toilet flush tank running continuously"),
+                        List.of("15-point fixture leak inspection", "Washer/cartridge & seal check", "Clean workspace post-repair", "30-day Revora workmanship warranty")
+                ),
+                new ServiceItem(
+                        "srv-electrical",
+                        "electrical",
+                        "Electrical Repairs & Fixtures",
+                        "FIX",
+                        "Switches, burnt sockets, MCB trips, ceiling fans & lighting",
+                        "Certified electricians for spark/burnt sockets, loose switchboards, ceiling fan installation, LED fixture mounting, and inverter/MCB diagnostics.",
+                        249,
+                        "30 - 75 mins",
+                        "/services/electrical",
+                        baseUrl + "/#services",
+                        List.of("electric", "electrical", "switch", "socket", "outlet", "wire", "wiring", "burn", "burnt", "spark", "fan", "light", "bulb", "led", "mcb", "breaker", "fuse", "short", "plug", "dimmer"),
+                        List.of("Burnt or sparking wall socket", "Loose modular switchboard", "Ceiling fan wobbling or capacitor failure", "Frequent MCB tripping"),
+                        List.of("Voltage & earthing safety check", "Switchboard & wiring terminal tightening", "30-day Revora service guarantee")
+                ),
+                new ServiceItem(
+                        "srv-ac-care",
+                        "ac-care",
+                        "AC Care & Power-Jet Service",
+                        "FIX",
+                        "AC water leakage, low cooling, foam-jet cleaning & coil care",
+                        "Complete split and window AC care including power-jet coil wash, drain line flushing to stop indoor water dripping, filter sanitization, and cooling diagnostics.",
+                        599,
+                        "60 - 90 mins",
+                        "/services/ac-care",
+                        baseUrl + "/#services",
+                        List.of("ac", "air conditioner", "aircon", "split ac", "window ac", "cooling", "thermostat", "condenser", "coil", "vent", "ac drip", "ac leak", "ice", "frost"),
+                        List.of("Water dripping from indoor AC unit", "Weak airflow or dusty evaporator coils", "Musty smell from AC vents", "Frost build-up on copper pipes"),
+                        List.of("Waterproof jacket power-jet wash", "Drain pipe pressure clearing", "Cooling & airflow pressure test", "Anti-bacterial filter rinse")
+                ),
+                new ServiceItem(
+                        "srv-carpentry",
+                        "carpentry",
+                        "Carpentry & Hardware Fix",
+                        "FIX",
+                        "Broken hinges, sagging cabinet doors, locks & wall mounting",
+                        "Precision carpentry for kitchen cabinet hinges, misaligned doors, wooden swelling, curtain rods, door locks, and shelf/mirror installations.",
+                        299,
+                        "45 - 90 mins",
+                        "/services/carpentry",
+                        baseUrl + "/#services",
+                        List.of("wood", "wooden", "door", "hinge", "cabinet", "cupboard", "wardrobe", "drawer", "lock", "handle", "latch", "shelf", "curtain", "carpenter", "crack", "furniture", "knob"),
+                        List.of("Broken or loose kitchen cabinet hinge", "Door not latching or scraping floor", "Broken drawer channel or handle", "Loose curtain rod bracket"),
+                        List.of("Precision hinge/channel alignment", "Hardware tightening & lubrication", "Dust-free cleanup after drilling")
+                ),
+                new ServiceItem(
+                        "srv-appliances",
+                        "home-appliances",
+                        "Home Appliance Repair",
+                        "FIX",
+                        "Washing machines, geysers, RO purifiers, chimneys & microwaves",
+                        "Diagnostic and repair visits for front/top-load washing machines, water heaters/geysers, RO water purifiers, kitchen chimneys, and TV mounting.",
+                        349,
+                        "60 - 90 mins",
+                        "/services/home-appliances",
+                        baseUrl + "/#services",
+                        List.of("appliance", "washing machine", "washer", "fridge", "refrigerator", "geyser", "water heater", "ro", "purifier", "microwave", "chimney", "hob", "stove", "dishwasher", "tv"),
+                        List.of("Washing machine error code or drain issue", "Geyser not heating or tripping", "Kitchen chimney heavy grease/suction drop", "RO purifier leaking or slow flow"),
+                        List.of("Multi-point appliance diagnostic", "Genuine spare parts estimate before fix", "Post-repair load & safety test")
+                ),
+                new ServiceItem(
+                        "srv-bathroom-care",
+                        "bathroom-care",
+                        "Bathroom Care & Descaling",
+                        "CLEAN",
+                        "Hard-water stains, tile grout, glass scaling & deep sanitization",
+                        "Scheduled deep bathroom cleaning and hard-water descaling for glass shower partitions, chrome taps, tile grout, exhaust fans, and commodes.",
+                        499,
+                        "60 - 90 mins",
+                        "/services/bathroom-care",
+                        baseUrl + "/#services",
+                        List.of("bathroom", "stain", "stains", "hard water", "scale", "scaling", "limescale", "grout", "tile", "tiles", "shower", "glass", "soap scum", "yellow", "toilet stain", "rust", "washroom"),
+                        List.of("White hard-water limescale on shower glass & taps", "Darkened or stained bathroom tile grout", "Rust or yellow rings in basin/commode", "Soap scum build-up on tiles"),
+                        List.of("Non-acidic chrome-safe descaling", "Shower glass & mirror polishing", "Steam/scrub tile grout sanitization")
+                ),
+                new ServiceItem(
+                        "srv-deep-cleaning",
+                        "deep-cleaning",
+                        "Deep Cleaning (Home, Kitchen & Sofa)",
+                        "CLEAN",
+                        "Stubborn grease stains, damp spots, kitchen oil & upholstery",
+                        "Comprehensive home, kitchen, sofa, and mattress deep cleaning using eco-safe agents to remove grease, food stains, dust mites, and surface grime.",
+                        999,
+                        "2 - 4 hours",
+                        "/services/deep-cleaning",
+                        baseUrl + "/#services",
+                        List.of("clean", "cleaning", "stain", "grease", "oil", "kitchen", "sofa", "couch", "mattress", "carpet", "wall stain", "dirty", "dust", "grime", "spot", "spilled"),
+                        List.of("Heavy oil/grease on kitchen backsplash or cabinets", "Coffee/food stain on fabric sofa or mattress", "Wall or floor discoloration & grime", "Post-renovation dust accumulation"),
+                        List.of("Eco-safe stain extraction", "HEPA vacuuming & sanitization", "Kitchen cabinet & backsplash degreasing")
+                ),
+                new ServiceItem(
+                        "srv-revora-shield",
+                        "revora-shield",
+                        "Revora Shield (Preventive & Damp Check)",
+                        "CARE",
+                        "Wall dampness, mold patches, seepage & preventive home audit",
+                        "Preventive visual inspection covering wall dampness, seepage indicators, mold/mildew patches, accessible plumbing joints, and shower-glass sealing.",
+                        599,
+                        "60 mins",
+                        "/services/revora-shield",
+                        baseUrl + "/#services",
+                        List.of("mold", "mould", "damp", "dampness", "seepage", "peeling", "paint", "ceiling", "moisture", "crack", "wall", "mildew", "fungus", "bubbling", "water damage"),
+                        List.of("Damp patch or bubbling paint on wall/ceiling", "Black mold or mildew near bathroom/window", "Early seepage signs around window frames", "Preventive inspection for newly moved-in flat"),
+                        List.of("Moisture & seepage source assessment", "Fixture & sealant vulnerability report", "Prioritized fix plan with Revora credits")
+                ),
+                new ServiceItem(
+                        "srv-tech-care",
+                        "tech-care",
+                        "Tech Care & Smart Home Setup",
+                        "CARE",
+                        "Wi-Fi routers, mesh setup, smart locks, CCTV & laptop diagnostics",
+                        "Scheduled in-home tech diagnostics, Wi-Fi dead-zone optimization, smart doorbell/camera setup, TV/soundbar cabling, and device cleaning.",
+                        449,
+                        "45 - 75 mins",
+                        "/services/tech-care",
+                        baseUrl + "/#services",
+                        List.of("wifi", "wi-fi", "router", "modem", "internet", "cable", "ethernet", "camera", "cctv", "smart lock", "smart", "laptop", "pc", "printer", "network", "hdmi", "tech"),
+                        List.of("Messy TV/router cables or blinking red router light", "Smart doorbell or CCTV camera offline", "Printer or home mesh Wi-Fi setup issue"),
+                        List.of("Network signal & speed mapping", "Clean cable management", "Smart device pairing & security check")
+                ),
+                new ServiceItem(
+                        "srv-aqua-care",
+                        "aqua-care",
+                        "Aqua Care (Aquarium Maintenance)",
+                        "CARE",
+                        "Cloudy tank water, algae build-up, filter cleaning & aquascape care",
+                        "Specialist freshwater and planted aquarium care: algae glass scraping, water-parameter check, filter media rinse, and safe partial water changes.",
+                        699,
+                        "60 mins",
+                        "/services/aqua-care",
+                        baseUrl + "/#services",
+                        List.of("aquarium", "fish", "tank", "algae", "cloudy water", "filter", "pump", "aquascape", "coral", "fish tank"),
+                        List.of("Green algae coating aquarium glass", "Cloudy fish tank water or noisy filter", "Routine bi-weekly tank conditioning"),
+                        List.of("Water pH & ammonia check", "Algae scrub & gravel vacuuming", "Safe dechlorinated water top-up")
+                ),
+                new ServiceItem(
+                        "srv-revora-trust",
+                        "revora-trust",
+                        "Revora Trust (Vacant Home Care)",
+                        "CARE",
+                        "NRI & absentee landlord monthly inspections & live video walkthroughs",
+                        "Dedicated property oversight for vacant apartments and villas in Hyderabad, featuring monthly leak/mold checks, airing out, and private live video walkthroughs.",
+                        1499,
+                        "Monthly Plan",
+                        "/services/revora-trust",
+                        baseUrl + "/#services",
+                        List.of("vacant", "empty", "nri", "landlord", "property", "apartment", "balcony", "pigeon", "inspection", "oversight"),
+                        List.of("Vacant apartment maintenance & leak monitoring", "Balcony dust/pigeon check while away", "Monthly live video walkthrough for owners"),
+                        List.of("Monthly visual leak, mold & lock audit", "Live 1-on-1 video walkthrough", "Digital Home Passport condition log")
+                )
+        );
+    }
+}

@@ -1,0 +1,53 @@
+package com.revora.lens.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.time.Duration;
+
+@Configuration
+public class WebConfig implements WebMvcConfigurer {
+
+    private final RevoraProperties properties;
+
+    public WebConfig(RevoraProperties properties) {
+        this.properties = properties;
+    }
+
+    @Override
+    public void addCorsMappings(CorsRegistry registry) {
+        String[] origins = properties.corsAllowedOrigins() != null
+                ? properties.corsAllowedOrigins().toArray(String[]::new)
+                : new String[]{"http://localhost:5173"};
+
+        registry.addMapping("/api/**")
+                .allowedOrigins(origins)
+                .allowedMethods("GET", "POST", "OPTIONS")
+                .allowedHeaders("*")
+                .maxAge(3600);
+    }
+
+    @Bean
+    public RestClient geminiRestClient(RestClient.Builder builder) {
+        int timeoutSeconds = properties.gemini() != null && properties.gemini().timeoutSeconds() > 0
+                ? properties.gemini().timeoutSeconds()
+                : 25;
+
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(10));
+        factory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
+
+        String baseUrl = properties.gemini() != null && properties.gemini().baseUrl() != null
+                ? properties.gemini().baseUrl()
+                : "https://generativelanguage.googleapis.com/v1beta";
+
+        return builder
+                .baseUrl(baseUrl)
+                .requestFactory(factory)
+                .build();
+    }
+}

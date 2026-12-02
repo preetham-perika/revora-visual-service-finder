@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+@keyframes lensScan {
+  0% {
+    top: 8%;
+    opacity: 0.25;
+  }
+  50% {
+    top: 86%;
+    opacity: 1;
+  }
+  100% {
+    top: 8%;
+    opacity: 0.25;
+  }
+}
+
+.lens-scan-line {
+  animation: lensScan 1.9s ease-in-out infinite;
+}
