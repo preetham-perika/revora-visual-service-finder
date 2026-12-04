@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -34,16 +35,12 @@ public class ServiceCatalogService {
         return Optional.ofNullable(bySlug.get(slug.trim().toLowerCase()));
     }
 
-    public ServiceItem getBySlugOrDefault(String slug) {
-        return findBySlug(slug).orElseGet(() -> bySlug.get("revora-shield"));
-    }
-
     /**
-     * Matches free-text descriptions or hints to the highest-scoring Revora service.
+     * Matches free-text descriptions to the highest-scoring Revora service without guessing a default.
      */
-    public ServiceItem matchFromText(String text) {
+    public Optional<ServiceItem> matchFromText(String text) {
         if (text == null || text.isBlank()) {
-            return bySlug.get("plumbing");
+            return Optional.empty();
         }
         String normalized = text.toLowerCase();
         ServiceItem best = null;
@@ -51,13 +48,14 @@ public class ServiceCatalogService {
 
         for (ServiceItem item : catalog) {
             int score = 0;
-            if (normalized.contains(item.slug().replace("-", " "))
-                    || normalized.contains(item.name().toLowerCase())) {
-                score += 5;
+            if (containsWholeTerm(normalized, item.slug().replace("-", " "))
+                    || containsWholeTerm(normalized, item.name().toLowerCase())) {
+                score += 6;
             }
             for (String keyword : item.keywords()) {
-                if (normalized.contains(keyword.toLowerCase())) {
-                    score += 2;
+                String kw = keyword.toLowerCase();
+                if (containsWholeTerm(normalized, kw)) {
+                    score += kw.contains(" ") ? 4 : 2;
                 }
             }
             if (score > bestScore) {
@@ -65,7 +63,12 @@ public class ServiceCatalogService {
                 best = item;
             }
         }
-        return best != null ? best : bySlug.get("revora-shield");
+        return Optional.ofNullable(best);
+    }
+
+    private boolean containsWholeTerm(String text, String term) {
+        Pattern p = Pattern.compile("(?<!\\w)" + Pattern.quote(term) + "(?!\\w)");
+        return p.matcher(text).find();
     }
 
     private String normalizeBaseUrl(String baseUrl) {

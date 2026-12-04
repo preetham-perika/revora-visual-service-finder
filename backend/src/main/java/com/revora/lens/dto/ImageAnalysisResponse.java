@@ -5,13 +5,17 @@ import java.util.List;
 
 public record ImageAnalysisResponse(
         String analysisId,
+        AnalysisStatus status,
+        String customerMessage,
         String analysisMode,
         String detectedIssue,
+        List<String> detectedIssues,
         String visualSummary,
         String severity,
         double confidence,
+        boolean dangerous,
         boolean needsClarification,
-        String clarifyingQuestion,
+        List<String> clarifyingQuestions,
         String recommendedAction,
         String safetyTip,
         ServiceMatch matchedService,

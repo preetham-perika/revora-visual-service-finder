@@ -7,6 +7,7 @@ import com.revora.lens.dto.ImageAnalysisResponse;
 import com.revora.lens.dto.LensChatRequest;
 import com.revora.lens.dto.LensChatResponse;
 import com.revora.lens.dto.ServiceItem;
+import com.revora.lens.dto.VoiceMatchRequest;
 import com.revora.lens.service.BookingService;
 import com.revora.lens.service.LensAnalysisService;
 import com.revora.lens.service.LensChatService;
@@ -63,7 +64,7 @@ public class RevoraLensController {
         return ResponseEntity.ok(Map.of(
                 "status", "UP",
                 "service", "revora-lens-backend",
-                "visionMode", geminiConfigured ? "GEMINI_VISION" : "LOCAL_FALLBACK",
+                "visionMode", geminiConfigured ? "GEMINI_VISION" : "UNCONFIGURED",
                 "redirectMode", properties.redirectMode() != null ? properties.redirectMode() : "internal",
                 "catalogSize", catalogService.getAllServices().size()
         ));
@@ -76,6 +77,12 @@ public class RevoraLensController {
             @RequestParam(value = "hint", required = false) String hint
     ) throws IOException {
         return ResponseEntity.ok(analysisService.analyze(image, hint));
+    }
+
+    @PostMapping("/lens/text-match")
+    @Operation(summary = "Analyze a spoken (voice) or typed home-problem description and match to a Revora service")
+    public ResponseEntity<ImageAnalysisResponse> analyzeText(@Valid @RequestBody VoiceMatchRequest request) {
+        return ResponseEntity.ok(analysisService.analyzeText(request.query()));
     }
 
     @GetMapping("/lens/analysis/{analysisId}")

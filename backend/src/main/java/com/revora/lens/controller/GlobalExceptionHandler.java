@@ -1,6 +1,9 @@
 package com.revora.lens.controller;
 
 import com.revora.lens.dto.ApiErrorResponse;
+import com.revora.lens.dto.ImageAnalysisResponse;
+import com.revora.lens.service.LensAnalysisService;
+import com.revora.lens.service.VisionServiceUnavailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +19,18 @@ import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private final LensAnalysisService analysisService;
+
+    public GlobalExceptionHandler(LensAnalysisService analysisService) {
+        this.analysisService = analysisService;
+    }
+
+    @ExceptionHandler(VisionServiceUnavailableException.class)
+    public ResponseEntity<ImageAnalysisResponse> handleVisionUnavailable(VisionServiceUnavailableException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(analysisService.buildFailureResponse());
+    }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiErrorResponse> handleBadRequest(IllegalArgumentException ex, HttpServletRequest request) {

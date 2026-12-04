@@ -8,6 +8,31 @@ async function handleResponse(res) {
   return data;
 }
 
+async function postAnalysisRequest(url, options) {
+  try {
+    const res = await fetch(url, options);
+    const data = await res.json().catch(() => null);
+
+    // 503 AI_FAILURE returns a structured ImageAnalysisResponse payload for the UI
+    if (res.status === 503 && data?.status === 'AI_FAILURE') {
+      return data;
+    }
+    if (!res.ok) {
+      throw new Error(data?.message || data?.customerMessage || `Request failed (${res.status})`);
+    }
+    return data;
+  } catch (err) {
+    if (err instanceof TypeError) {
+      return {
+        status: 'AI_FAILURE',
+        customerMessage:
+          "We're temporarily unable to analyse your image. Please try again or browse our services manually.",
+      };
+    }
+    throw err;
+  }
+}
+
 export async function fetchHealth() {
   const res = await fetch(`${API_BASE}/health`);
   return handleResponse(res);
@@ -35,11 +60,18 @@ export async function analyzeProblemImage(file, hint = '') {
     formData.append('hint', hint.trim());
   }
 
-  const res = await fetch(`${API_BASE}/lens/analyze`, {
+  return postAnalysisRequest(`${API_BASE}/lens/analyze`, {
     method: 'POST',
     body: formData,
   });
-  return handleResponse(res);
+}
+
+export async function analyzeProblemText(query) {
+  return postAnalysisRequest(`${API_BASE}/lens/text-match`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: (query || '').trim() }),
+  });
 }
 
 export async function sendLensChatMessage({ analysisId, currentServiceSlug, message }) {

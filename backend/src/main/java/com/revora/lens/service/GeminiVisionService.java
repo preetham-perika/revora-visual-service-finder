@@ -11,7 +11,6 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -38,30 +37,52 @@ public class GeminiVisionService {
         this.objectMapper = objectMapper;
     }
 
-    public record VisionOutcome(VisionClassificationResult result, String mode) {
+    /**
+     * Analyzes the uploaded image strictly using Google Gemini multimodal vision.
+     * Never guesses from filenames or silently falls back to a default service.
+     */
+    public VisionClassificationResult analyzeImage(byte[] imageBytes, String mimeType, String userHint) {
+        if (properties.gemini() == null || !properties.gemini().isConfigured()) {
+            throw new VisionServiceUnavailableException(
+                    "Gemini Vision API key is not configured. Cannot perform visual analysis."
+            );
+        }
+        try {
+            return callGeminiVision(imageBytes, mimeType, userHint);
+        } catch (VisionServiceUnavailableException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.error("Gemini Vision analysis failed: {}", ex.getMessage(), ex);
+            throw new VisionServiceUnavailableException("Gemini Vision request failed", ex);
+        }
     }
 
-    public VisionOutcome analyzeImage(byte[] imageBytes, String mimeType, String originalFilename, String userHint) {
-        if (properties.gemini() != null && properties.gemini().isConfigured()) {
-            try {
-                VisionClassificationResult geminiResult = callGeminiVision(imageBytes, mimeType, userHint);
-                return new VisionOutcome(geminiResult, "GEMINI_VISION");
-            } catch (Exception ex) {
-                log.warn("Gemini Vision call failed ({}). Falling back to local diagnostic classifier.", ex.getMessage());
-            }
+    public VisionClassificationResult analyzeTextQuery(String userQuery) {
+        if (properties.gemini() == null || !properties.gemini().isConfigured()) {
+            throw new VisionServiceUnavailableException(
+                    "Gemini API key is not configured. Cannot analyze voice or text request."
+            );
         }
-        return new VisionOutcome(analyzeLocally(originalFilename, userHint), "LOCAL_FALLBACK");
+        try {
+            return callGeminiTextClassification(userQuery);
+        } catch (VisionServiceUnavailableException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.error("Gemini text classification failed: {}", ex.getMessage(), ex);
+            throw new VisionServiceUnavailableException("Gemini text classification request failed", ex);
+        }
     }
 
     public String generateChatReply(String systemContext, String userMessage) {
-        if (properties.gemini() != null && properties.gemini().isConfigured()) {
-            try {
-                return callGeminiText(systemContext, userMessage);
-            } catch (Exception ex) {
-                log.warn("Gemini chat call failed ({}). Falling back to catalog assistant.", ex.getMessage());
-            }
+        if (properties.gemini() == null || !properties.gemini().isConfigured()) {
+            return null;
         }
-        return null;
+        try {
+            return callGeminiText(systemContext, userMessage);
+        } catch (Exception ex) {
+            log.warn("Gemini chat call failed ({}).", ex.getMessage());
+            return null;
+        }
     }
 
     private VisionClassificationResult callGeminiVision(byte[] imageBytes, String mimeType, String userHint) throws Exception {
@@ -73,41 +94,104 @@ public class GeminiVisionService {
 
         String prompt = """
                 You are Revora Lens, the visual diagnostic AI for THE REVORA (Home Services in Hyderabad).
-                Analyze the uploaded customer photo of a household issue and map it to the exact best service from THE REVORA catalog below.
+                Base your analysis STRICTLY on what is visually present in the image pixels (use the optional customer hint only as secondary context; never assume an issue if the image contradicts it).
 
-                THE REVORA SERVICE CATALOG:
+                THE REVORA SERVICE CATALOG (ONLY these slugs are supported):
                 %s
 
-                Customer hint (may be empty): "%s"
+                Optional customer note: "%s"
+
+                Classify the image into EXACTLY ONE of these status values:
+                1. "UNRELATED_IMAGE" — Photos showing ONLY selfies, portraits, food, pets, vehicles, outdoor scenery, memes, documents, or anything NOT related to home maintenance, cleaning, appliance, or property care. IMPORTANT: If a person's hand or face is visible merely holding, pointing at, or standing next to a real household issue, ignore the person and classify the household issue normally.
+                2. "BLURRY_IMAGE" — Too blurry, dark, overexposed, obstructed, or low-resolution to reliably tell what the object or issue is.
+                3. "MULTIPLE_ISSUES" — Two or more genuinely SEPARATE, unrelated trade problems in the same photo (e.g., a broken electrical switchboard AND a cracked wooden door). Do NOT use MULTIPLE_ISSUES when two symptoms share one root cause (e.g., a leaking sink pipe causing dampness underneath, or a dripping tap with hard-water scale); in those cause-and-effect cases, use MATCHED for the primary root-cause service and place the secondary service in alternativeSlugs.
+                4. "UNSUPPORTED_SERVICE" — Clearly shows a real issue/repair need, but REVORA does NOT offer that service (e.g., pest control, car/bike repair, exterior roofing, major civil/masonry reconstruction, HVAC duct fabrication, landscaping).
+                5. "DANGEROUS_ISSUE" — Potentially hazardous situation requiring urgent professional attention. Set dangerous=true.
+                   - For immediate life-safety emergencies (active fire, smoke, heavy sparking, gas leak, structural collapse), set serviceSlug=null and put immediate evacuation/shut-off guidance in recommendedAction.
+                   - For localized urgent trade faults without active fire (e.g., charred/melted wall socket, water dripping onto a switchboard), set serviceSlug to the matching REVORA trade ("electrical" or "plumbing").
+                6. "LOW_CONFIDENCE" — Looks home-related, but ambiguous or partial view where confidence is below 0.65. Provide 2-3 short, helpful clarifyingQuestions so the user can narrow it down.
+                7. "MATCHED" — Clear single household problem (or single root-cause issue) matching one slug from THE REVORA catalog with confidence >= 0.65.
 
                 Respond ONLY with a valid JSON object matching this exact schema:
                 {
-                  "serviceSlug": "exact slug from catalog above",
-                  "alternativeSlugs": ["up to 2 other plausible slugs from catalog"],
-                  "detectedIssue": "concise 5-12 word description of the visible issue",
-                  "visualSummary": "1-2 sentences describing what is visible in the photo",
+                  "status": "MATCHED | UNRELATED_IMAGE | BLURRY_IMAGE | MULTIPLE_ISSUES | UNSUPPORTED_SERVICE | LOW_CONFIDENCE | DANGEROUS_ISSUE",
+                  "serviceSlug": "exact slug from catalog ONLY when status is MATCHED (or DANGEROUS_ISSUE if a REVORA trade applies), otherwise null",
+                  "alternativeSlugs": ["up to 2 other plausible slugs from catalog, empty list if not MATCHED"],
+                  "detectedIssue": "concise 5-12 word summary of what is visible",
+                  "detectedIssues": ["list of individual issues ONLY when status is MULTIPLE_ISSUES, else empty list"],
+                  "visualSummary": "1-2 factual sentences describing what is visually observed in the photo",
                   "severity": "LOW | MEDIUM | HIGH | URGENT",
                   "confidence": 0.0 to 1.0,
-                  "needsClarification": true or false (true if photo is blurry/ambiguous or confidence < 0.6),
-                  "clarifyingQuestion": "short helpful question if needsClarification is true, else empty string",
-                  "recommendedAction": "clear 1-sentence recommendation for what Revora technician will do",
-                  "safetyTip": "short immediate safety/precaution tip for the homeowner",
-                  "matchReason": "1 concise sentence explaining why this Revora service fits the image"
+                  "dangerous": true or false,
+                  "clarifyingQuestions": ["2-3 specific questions if status is LOW_CONFIDENCE, else empty list"],
+                  "recommendedAction": "clear 1-sentence next step for the customer",
+                  "safetyTip": "immediate precaution tip if relevant, else empty string",
+                  "matchReason": "1 concise sentence explaining the visual evidence"
                 }
-                """.formatted(catalogSummary, userHint != null ? userHint : "");
+                """.formatted(catalogSummary, sanitizeHint(userHint));
+
+        return executeJsonClassification(List.of(
+                Map.of("text", prompt),
+                Map.of("inline_data", Map.of(
+                        "mime_type", mimeType,
+                        "data", base64Image
+                ))
+        ));
+    }
+
+    private VisionClassificationResult callGeminiTextClassification(String userQuery) throws Exception {
+        String catalogSummary = buildCatalogPromptSummary();
+        String model = properties.gemini().model() != null && !properties.gemini().model().isBlank()
+                ? properties.gemini().model()
+                : "gemini-2.0-flash";
+
+        String prompt = """
+                You are Revora Lens, the diagnostic AI for THE REVORA (Home Services in Hyderabad).
+                Analyze the customer's spoken/typed request strictly against THE REVORA catalog below. Never guess a service if the request is unrelated or unsupported.
+
+                THE REVORA SERVICE CATALOG (ONLY these slugs are supported):
+                %s
+
+                Customer spoken/typed request: "%s"
+
+                Classify into EXACTLY ONE status:
+                1. "UNRELATED_INPUT" — Greeting, food order, weather, jokes, or anything NOT related to home maintenance, cleaning, appliances, or property care.
+                2. "LOW_CONFIDENCE" — Too short/vague/mumbled to tell what the issue is (e.g., "fix it", "problem"). Provide 2-3 clarifyingQuestions.
+                3. "MULTIPLE_ISSUES" — Two or more genuinely separate, unrelated trade requests in one note (e.g., "fix leaking tap and broken door lock"). Put each in detectedIssues.
+                4. "UNSUPPORTED_SERVICE" — Real repair/service need that REVORA does NOT offer (e.g., car repair, pest control, exterior roofing, civil masonry).
+                5. "DANGEROUS_ISSUE" — Fire, smoke, gas leak, sparking/exposed live electrical wires. Set dangerous=true (serviceSlug=null for fire/gas emergencies, or matching trade for localized urgent fault).
+                6. "MATCHED" — Clear home issue matching one slug from THE REVORA catalog with confidence >= 0.65.
+
+                Respond ONLY with a valid JSON object matching this schema:
+                {
+                  "status": "MATCHED | UNRELATED_INPUT | MULTIPLE_ISSUES | UNSUPPORTED_SERVICE | LOW_CONFIDENCE | DANGEROUS_ISSUE",
+                  "serviceSlug": "exact slug from catalog ONLY when status is MATCHED (or localized DANGEROUS_ISSUE), else null",
+                  "alternativeSlugs": ["up to 2 other plausible slugs, empty list if not MATCHED"],
+                  "detectedIssue": "concise 5-12 word summary of the customer's request",
+                  "detectedIssues": ["list ONLY when status is MULTIPLE_ISSUES, else empty list"],
+                  "visualSummary": "1 sentence summarizing the customer's request",
+                  "severity": "LOW | MEDIUM | HIGH | URGENT",
+                  "confidence": 0.0 to 1.0,
+                  "dangerous": true or false,
+                  "clarifyingQuestions": ["2-3 questions if LOW_CONFIDENCE, else empty list"],
+                  "recommendedAction": "clear 1-sentence next step",
+                  "safetyTip": "immediate precaution tip if relevant, else empty string",
+                  "matchReason": "1 concise sentence explaining why this matches"
+                }
+                """.formatted(catalogSummary, sanitizeHint(userQuery));
+
+        return executeJsonClassification(List.of(Map.of("text", prompt)));
+    }
+
+    private VisionClassificationResult executeJsonClassification(List<Map<String, Object>> parts) throws Exception {
+        String model = properties.gemini().model() != null && !properties.gemini().model().isBlank()
+                ? properties.gemini().model()
+                : "gemini-2.0-flash";
 
         Map<String, Object> requestBody = Map.of(
-                "contents", List.of(
-                        Map.of("parts", List.of(
-                                Map.of("text", prompt),
-                                Map.of("inline_data", Map.of(
-                                        "mime_type", mimeType,
-                                        "data", base64Image
-                                ))
-                        ))
-                ),
+                "contents", List.of(Map.of("parts", parts)),
                 "generationConfig", Map.of(
-                        "temperature", 0.2,
+                        "temperature", 0.15,
                         "responseMimeType", "application/json"
                 )
         );
@@ -122,7 +206,7 @@ public class GeminiVisionService {
         JsonNode root = objectMapper.readTree(responseJson);
         String candidateText = root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText();
         if (candidateText == null || candidateText.isBlank()) {
-            throw new IllegalStateException("Empty response from Gemini Vision API");
+            throw new VisionServiceUnavailableException("Empty response from Gemini API");
         }
 
         String cleanedJson = stripMarkdownFences(candidateText);
@@ -137,11 +221,11 @@ public class GeminiVisionService {
         Map<String, Object> requestBody = Map.of(
                 "contents", List.of(
                         Map.of("parts", List.of(
-                                Map.of("text", systemContext + "\n\nCustomer question: " + userMessage)
+                                Map.of("text", systemContext + "\n\nCustomer message: " + userMessage)
                         ))
                 ),
                 "generationConfig", Map.of(
-                        "temperature", 0.4,
+                        "temperature", 0.3,
                         "maxOutputTokens", 350
                 )
         );
@@ -158,69 +242,6 @@ public class GeminiVisionService {
         return (text != null && !text.isBlank()) ? text.trim() : null;
     }
 
-    /**
-     * Deterministic fallback classifier used when GEMINI_API_KEY is not configured.
-     * Inspects user hint and filename keywords so local testing & interactive demos work end-to-end.
-     */
-    private VisionClassificationResult analyzeLocally(String originalFilename, String userHint) {
-        String combinedHint = ((originalFilename != null ? originalFilename : "") + " "
-                + (userHint != null ? userHint : "")).trim();
-
-        ServiceItem matched = catalogService.matchFromText(combinedHint);
-        boolean hasExplicitHint = !combinedHint.isBlank()
-                && catalogService.getAllServices().stream()
-                .flatMap(s -> s.keywords().stream())
-                .anyMatch(kw -> combinedHint.toLowerCase().contains(kw.toLowerCase()));
-
-        double confidence = hasExplicitHint ? 0.87 : 0.72;
-        String detectedIssue = switch (matched.slug()) {
-            case "plumbing" -> "Active pipe joint drip / sink fixture leak detected";
-            case "electrical" -> "Wall socket / switchboard wear or wiring fault detected";
-            case "ac-care" -> "Split AC coil dust build-up or drain line condensation";
-            case "carpentry" -> "Misaligned cabinet hinge or wooden fixture damage";
-            case "home-appliances" -> "Household appliance malfunction requiring diagnostic check";
-            case "bathroom-care" -> "Hard-water limescale & grout staining on bathroom surfaces";
-            case "deep-cleaning" -> "Surface grease / stubborn stain requiring deep extraction";
-            case "revora-shield" -> "Wall dampness / early seepage patch needing preventive audit";
-            case "tech-care" -> "Home Wi-Fi router / smart device cabling or setup issue";
-            case "aqua-care" -> "Aquarium algae build-up or filter clarity issue";
-            default -> "General home fixture inspection recommended";
-        };
-
-        List<String> alternatives = new ArrayList<>();
-        for (ServiceItem item : catalogService.getAllServices()) {
-            if (!item.slug().equals(matched.slug()) && alternatives.size() < 2) {
-                if (item.pillar().equals(matched.pillar()) || "revora-shield".equals(item.slug())) {
-                    alternatives.add(item.slug());
-                }
-            }
-        }
-
-        String safetyTip = switch (matched.slug()) {
-            case "plumbing" -> "Close the angle valve or main supply near the fixture and place a bucket underneath.";
-            case "electrical" -> "Switch off the corresponding MCB breaker and avoid touching damp or burnt terminals.";
-            case "ac-care" -> "Turn off the AC unit from the mains isolator if water is dripping near wall sockets.";
-            case "revora-shield" -> "Avoid painting over damp spots before identifying the underlying moisture source.";
-            default -> "Keep the area clear so your Revora specialist can inspect it quickly on arrival.";
-        };
-
-        return new VisionClassificationResult(
-                matched.slug(),
-                alternatives,
-                detectedIssue,
-                hasExplicitHint
-                        ? "Analyzed uploaded photo alongside context cues and matched it to The Revora's " + matched.name() + " catalog."
-                        : "Uploaded photo scanned in local demo mode (configure GEMINI_API_KEY for live multimodal AI vision).",
-                "plumbing".equals(matched.slug()) || "electrical".equals(matched.slug()) ? "HIGH" : "MEDIUM",
-                confidence,
-                !hasExplicitHint,
-                hasExplicitHint ? "" : "Could you confirm whether this is a leak/repair issue, a stain, or an electrical fixture?",
-                "Schedule a verified Revora " + matched.name() + " visit (" + matched.estimatedDuration() + ").",
-                safetyTip,
-                "Matched visual category & problem cues to " + matched.name() + " (" + matched.pillar() + " pillar)."
-        );
-    }
-
     private String buildCatalogPromptSummary() {
         StringBuilder sb = new StringBuilder();
         for (ServiceItem item : catalogService.getAllServices()) {
@@ -230,6 +251,13 @@ public class GeminiVisionService {
                     .append("\n");
         }
         return sb.toString();
+    }
+
+    private String sanitizeHint(String userHint) {
+        if (userHint == null || userHint.isBlank()) {
+            return "";
+        }
+        return userHint.replace("\"", "'").replaceAll("[\\r\\n]+", " ").trim();
     }
 
     private String stripMarkdownFences(String text) {

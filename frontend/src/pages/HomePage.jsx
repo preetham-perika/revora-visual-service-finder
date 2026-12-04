@@ -49,7 +49,7 @@ export default function HomePage() {
       <RevoraLensSection />
 
       {/* Live Service Directory (Target pages for redirection) */}
-      <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      <section id="revora-catalog" className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-slate-900">THE REVORA Service Catalog</h2>

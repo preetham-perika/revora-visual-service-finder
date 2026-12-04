@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   Camera,
   CheckCircle2,
   ExternalLink,
+  HelpCircle,
   MessageSquare,
+  Mic,
+  MicOff,
   RotateCcw,
   Send,
   ShieldAlert,
   Sparkles,
   Upload,
 } from 'lucide-react';
-import { analyzeProblemImage, sendLensChatMessage } from '../api/lensApi';
+import { analyzeProblemImage, analyzeProblemText, sendLensChatMessage } from '../api/lensApi';
 import CameraModal from './CameraModal';
 
 const SEVERITY_BADGE = {
@@ -21,6 +25,43 @@ const SEVERITY_BADGE = {
   HIGH: 'bg-orange-400/25 text-orange-100 border-orange-300/40',
   URGENT: 'bg-rose-500/30 text-rose-100 border-rose-300/50',
 };
+
+const MAX_UPLOAD_DIMENSION = 1280;
+const SKIP_COMPRESSION_BYTES = 350 * 1024; // 350 KB
+
+async function compressImageIfNeeded(file) {
+  if (!file || file.size <= SKIP_COMPRESSION_BYTES || !file.type?.startsWith('image/')) {
+    return file;
+  }
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = objectUrl;
+    });
+    URL.revokeObjectURL(objectUrl);
+
+    const scale = Math.min(1, MAX_UPLOAD_DIMENSION / Math.max(img.width, img.height));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '');
+    return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+  } catch {
+    return file;
+  }
+}
 
 export default function RevoraLensSection({ onRedirectTriggered }) {
   const navigate = useNavigate();
@@ -32,11 +73,18 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
   const [dragActive, setDragActive] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
 
+  // Voice input state (Web Speech API)
+  const recognitionRef = useRef(null);
+  const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
+  const speechSupported =
+    typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
   const [analysis, setAnalysis] = useState(null);
 
-  // Google Lens auto-redirect countdown state
+  // Google Lens auto-redirect countdown state (only for MATCHED non-dangerous results)
   const [countdown, setCountdown] = useState(null);
   const [redirectPaused, setRedirectPaused] = useState(false);
   const [redirectMode, setRedirectMode] = useState('internal'); // 'internal' | 'external'
@@ -50,11 +98,20 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
   useEffect(() => {
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore cleanup errors
+        }
+      }
     };
   }, [previewUrl]);
 
   useEffect(() => {
-    if (!analysis || redirectPaused || countdown === null) return undefined;
+    if (!analysis || analysis.status !== 'MATCHED' || analysis.dangerous || redirectPaused || countdown === null) {
+      return undefined;
+    }
     if (countdown <= 0) {
       executeRedirect(analysis);
       return undefined;
@@ -74,18 +131,115 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
       setCountdown(null);
       return;
     }
-    navigate(result.redirectTarget?.internalPath || `/services/${result.matchedService.slug}`, {
+    const fallbackPath = result.analysisId
+      ? `/services/${result.matchedService.slug}?analysisId=${encodeURIComponent(result.analysisId)}`
+      : `/services/${result.matchedService.slug}`;
+    navigate(result.redirectTarget?.internalPath || fallbackPath, {
       state: { analysis: result, previewUrl },
     });
+  };
+
+  const applyAnalysisOutcome = (result) => {
+    setAnalysis(result);
+    if (result.status === 'LOW_CONFIDENCE') {
+      setChatOpen(true);
+      setRedirectPaused(true);
+      setChatMessages([
+        {
+          role: 'assistant',
+          text: result.customerMessage,
+          questions: result.clarifyingQuestions || [],
+        },
+      ]);
+    } else if (
+      result.status === 'MATCHED' &&
+      !result.dangerous &&
+      result.redirectTarget?.autoRedirectSeconds > 0
+    ) {
+      setCountdown(result.redirectTarget.autoRedirectSeconds);
+    }
+  };
+
+  const handleTextAnalyze = async (textOverride) => {
+    const query = (textOverride ?? hint).trim();
+    if (!query || analyzing) return;
+
+    setError('');
+    setVoiceError('');
+    setAnalysis(null);
+    setChatMessages([]);
+    setRedirectPaused(false);
+    setCountdown(null);
+    setChatOpen(false);
+
+    if (selectedFile) {
+      await handleFileChosen(selectedFile, query);
+      return;
+    }
+
+    setAnalyzing(true);
+    try {
+      const result = await analyzeProblemText(query);
+      applyAnalysisOutcome(result);
+    } catch (err) {
+      setError(err.message || 'Unable to analyze your description. Please try again.');
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const toggleVoiceInput = () => {
+    setVoiceError('');
+    if (!speechSupported) {
+      setVoiceError('Microphone speech recognition is not supported in this browser. Type your issue or upload a photo.');
+      return;
+    }
+
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-IN';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => setListening(true);
+    recognition.onend = () => setListening(false);
+    recognition.onerror = (event) => {
+      setListening(false);
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setVoiceError('Microphone permission denied. Type your issue or upload a photo instead.');
+      } else if (event.error === 'no-speech') {
+        setVoiceError("We couldn't hear anything clearly. Tap the mic and speak again.");
+      } else {
+        setVoiceError('Could not capture voice note. Type your issue or upload a photo.');
+      }
+    };
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim() || '';
+      if (transcript) {
+        setHint(transcript);
+        handleTextAnalyze(transcript);
+      }
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
   };
 
   const handleFileChosen = async (file, customHint = hint) => {
     if (!file) return;
     setError('');
+    setVoiceError('');
     setAnalysis(null);
     setChatMessages([]);
     setRedirectPaused(false);
     setCountdown(null);
+    setChatOpen(false);
 
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     const nextPreview = URL.createObjectURL(file);
@@ -94,20 +248,9 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
 
     setAnalyzing(true);
     try {
-      const result = await analyzeProblemImage(file, customHint);
-      setAnalysis(result);
-      if (result.needsClarification) {
-        setChatOpen(true);
-        setRedirectPaused(true);
-        setChatMessages([
-          {
-            role: 'assistant',
-            text: result.clarifyingQuestion || 'Could you share a quick note about what is happening in the photo?',
-          },
-        ]);
-      } else if (result.redirectTarget?.autoRedirectSeconds > 0) {
-        setCountdown(result.redirectTarget.autoRedirectSeconds);
-      }
+      const optimizedFile = await compressImageIfNeeded(file);
+      const result = await analyzeProblemImage(optimizedFile, customHint);
+      applyAnalysisOutcome(result);
     } catch (err) {
       setError(err.message || 'Unable to analyze image. Please try again.');
     } finally {
@@ -128,6 +271,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     setPreviewUrl('');
     setHint('');
     setError('');
+    setVoiceError('');
     setAnalysis(null);
     setCountdown(null);
     setRedirectPaused(false);
@@ -164,18 +308,24 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     } catch (err) {
       setChatMessages((prev) => [
         ...prev,
-        { role: 'assistant', text: 'Could not reach Revora assistant right now. Please select the matched service button above.' },
+        {
+          role: 'assistant',
+          text: 'Could not reach Revora assistant right now. Please browse our services below.',
+        },
       ]);
     } finally {
       setChatLoading(false);
     }
   };
 
+  const scrollToCatalog = () => {
+    const el = document.getElementById('revora-catalog');
+    if (el) el.scrollIntoView({ behavior: 'smooth' });
+  };
+
   return (
     <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-      {/* Main Revora Teal Card matching uploaded design */}
       <div className="relative overflow-hidden rounded-[28px] bg-[#064c45] text-white shadow-xl">
-        {/* Decorative background circles matching reference */}
         <div className="pointer-events-none absolute -right-14 -top-16 h-72 w-72 rounded-full bg-white/[0.06]" />
         <div className="pointer-events-none absolute -bottom-24 right-8 h-64 w-64 rounded-full bg-[#4f6f46]/45" />
 
@@ -196,18 +346,58 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
               </p>
             </div>
 
-            {/* Optional quick context input */}
-            <div className="max-w-md">
-              <input
-                type="text"
-                value={hint}
-                onChange={(e) => setHint(e.target.value)}
-                placeholder="Optional note (e.g., leaking kitchen pipe, burnt switch)..."
-                className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-emerald-100/60 focus:border-white/50 focus:outline-none focus:ring-2 focus:ring-white/20"
-              />
-            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleTextAnalyze();
+              }}
+              className="max-w-md space-y-1.5"
+            >
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <input
+                    type="text"
+                    value={hint}
+                    onChange={(e) => setHint(e.target.value)}
+                    placeholder={
+                      listening
+                        ? 'Listening... speak your home issue'
+                        : 'Speak or type issue (e.g., leaking kitchen pipe)...'
+                    }
+                    className="w-full rounded-xl border border-white/20 bg-white/10 py-2.5 pl-4 pr-11 text-sm text-white placeholder:text-emerald-100/60 focus:border-white/50 focus:outline-none focus:ring-2 focus:ring-white/20"
+                  />
+                  {speechSupported && (
+                    <button
+                      type="button"
+                      onClick={toggleVoiceInput}
+                      disabled={analyzing}
+                      title={listening ? 'Stop voice input' : 'Speak your home issue'}
+                      aria-label={listening ? 'Stop voice input' : 'Speak your home issue'}
+                      className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 transition cursor-pointer ${
+                        listening
+                          ? 'bg-rose-500 text-white animate-pulse'
+                          : 'text-emerald-100/80 hover:bg-white/15 hover:text-white'
+                      }`}
+                    >
+                      {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                    </button>
+                  )}
+                </div>
+                {hint.trim() && (
+                  <button
+                    type="submit"
+                    disabled={analyzing}
+                    className="rounded-xl border border-white/25 bg-white/15 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-white/25 disabled:opacity-50 cursor-pointer"
+                  >
+                    Find
+                  </button>
+                )}
+              </div>
+              {voiceError && (
+                <p className="text-xs text-amber-200">{voiceError}</p>
+              )}
+            </form>
 
-            {/* Primary CTA Buttons matching reference */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <input
                 ref={fileInputRef}
@@ -241,7 +431,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                 <span>Take a Photo</span>
               </button>
 
-              {selectedFile && (
+              {(selectedFile || analysis) && (
                 <button
                   type="button"
                   onClick={handleReset}
@@ -253,7 +443,6 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
               )}
             </div>
 
-            {/* Redirect target toggle */}
             <div className="flex flex-wrap items-center gap-3 text-xs text-emerald-100/75">
               <span>Redirect destination:</span>
               <button
@@ -281,9 +470,9 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
             </div>
           </div>
 
-          {/* Right Column: Dashed Dropzone / Google Lens Scanner / Match Result */}
+          {/* Right Column */}
           <div className="lg:col-span-6">
-            {!previewUrl ? (
+            {!previewUrl && !analysis && !analyzing && !error ? (
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -305,7 +494,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                   <Camera className="h-8 w-8 stroke-[1.75]" />
                 </div>
                 <p className="max-w-xs text-sm leading-relaxed text-emerald-50/85">
-                  No photo selected yet. Try a leaking pipe, a stain, or a broken fixture.
+                  No photo selected yet. Try a leaking pipe, a stain, or a broken fixture — or tap the mic to describe it.
                 </p>
                 <span className="mt-2 text-xs text-emerald-200/70">
                   Drag &amp; drop or click to browse (JPG, PNG, WEBP up to 10 MB)
@@ -313,36 +502,50 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
               </div>
             ) : (
               <div className="rounded-2xl border border-white/20 bg-black/25 p-4 backdrop-blur-md space-y-4">
-                <div className="relative overflow-hidden rounded-xl bg-slate-950/60">
-                  <img
-                    src={previewUrl}
-                    alt="Uploaded home issue"
-                    className="h-48 w-full object-cover"
-                  />
+                {previewUrl ? (
+                  <div className="relative overflow-hidden rounded-xl bg-slate-950/60">
+                    <img
+                      src={previewUrl}
+                      alt="Uploaded home issue"
+                      className="h-48 w-full object-cover"
+                    />
 
-                  {/* Google Lens style scanning overlay */}
-                  {analyzing && (
-                    <div className="absolute inset-0 bg-[#053530]/60 backdrop-blur-[1px]">
-                      <div className="lens-scan-line absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-300 to-transparent shadow-[0_0_16px_3px_rgba(110,231,183,0.9)]" />
-                      <div className="absolute inset-4 rounded-lg border border-emerald-300/40" />
-                      <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between rounded-lg bg-black/60 px-3 py-1.5 text-xs text-emerald-100">
-                        <span className="flex items-center gap-2">
-                          <Sparkles className="h-3.5 w-3.5 animate-pulse text-emerald-300" />
-                          Revora Lens is analyzing your photo...
-                        </span>
-                        <span>Vision AI</span>
+                    {analyzing && (
+                      <div className="absolute inset-0 bg-[#053530]/60 backdrop-blur-[1px]">
+                        <div className="lens-scan-line absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-300 to-transparent shadow-[0_0_16px_3px_rgba(110,231,183,0.9)]" />
+                        <div className="absolute inset-4 rounded-lg border border-emerald-300/40" />
+                        <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between rounded-lg bg-black/60 px-3 py-1.5 text-xs text-emerald-100">
+                          <span className="flex items-center gap-2">
+                            <Sparkles className="h-3.5 w-3.5 animate-pulse text-emerald-300" />
+                            Revora Lens is analyzing your photo...
+                          </span>
+                          <span>Vision AI</span>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Confidence pill when done */}
-                  {analysis && !analyzing && (
-                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1 text-xs font-medium text-emerald-200 backdrop-blur-sm">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>{Math.round(analysis.confidence * 100)}% match</span>
-                    </div>
-                  )}
-                </div>
+                    {analysis && !analyzing && analysis.status === 'MATCHED' && (
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1 text-xs font-medium text-emerald-200 backdrop-blur-sm">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>{Math.round(analysis.confidence * 100)}% match</span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between rounded-xl bg-white/10 px-3.5 py-2.5 text-xs text-emerald-100">
+                    <span className="flex items-center gap-2">
+                      <Mic className="h-4 w-4 text-emerald-300" />
+                      <span>
+                        {analyzing ? 'Analyzing your voice / text description...' : `Voice / Text query: "${hint}"`}
+                      </span>
+                    </span>
+                    {analysis && !analyzing && analysis.status === 'MATCHED' && (
+                      <span className="rounded-full bg-black/40 px-2.5 py-0.5 font-semibold text-emerald-200">
+                        {Math.round(analysis.confidence * 100)}% match
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {error && (
                   <div className="rounded-xl border border-rose-300/40 bg-rose-500/20 p-3 text-sm text-rose-100">
@@ -350,7 +553,127 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                   </div>
                 )}
 
-                {analysis && !analyzing && (
+                {/* Non-matched or safety-gated scenarios */}
+                {analysis && !analyzing && analysis.status !== 'MATCHED' && (
+                  <div className="space-y-3">
+                    {analysis.status === 'DANGEROUS_ISSUE' && (
+                      <div className="rounded-xl border border-rose-300/60 bg-rose-600/30 p-3.5 space-y-2">
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-100">
+                          <ShieldAlert className="h-4 w-4 text-rose-200" />
+                          <span>Potentially Dangerous Issue</span>
+                        </div>
+                        <p className="text-sm font-semibold text-white">{analysis.customerMessage}</p>
+                        {analysis.visualSummary && (
+                          <p className="text-xs text-rose-100/90">{analysis.visualSummary}</p>
+                        )}
+                        {analysis.recommendedAction && (
+                          <p className="rounded-lg bg-black/25 px-3 py-2 text-xs font-medium text-rose-50">
+                            {analysis.recommendedAction}
+                          </p>
+                        )}
+                        {analysis.matchedService && (
+                          <button
+                            type="button"
+                            onClick={() => executeRedirect(analysis)}
+                            className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-rose-900 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <span>Request Urgent {analysis.matchedService.name}</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {(analysis.status === 'UNRELATED_IMAGE' ||
+                      analysis.status === 'UNRELATED_INPUT' ||
+                      analysis.status === 'BLURRY_IMAGE' ||
+                      analysis.status === 'MULTIPLE_ISSUES' ||
+                      analysis.status === 'UNSUPPORTED_SERVICE') && (
+                      <div className="rounded-xl border border-amber-300/40 bg-amber-500/15 p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-200">
+                          <AlertTriangle className="h-4 w-4" />
+                          <span>{analysis.status.replace('_', ' ')}</span>
+                        </div>
+                        <p className="text-sm font-medium text-white">{analysis.customerMessage}</p>
+                        {analysis.detectedIssues?.length > 0 && (
+                          <ul className="list-disc pl-5 text-xs text-amber-100/90 space-y-0.5">
+                            {analysis.detectedIssues.map((issue, idx) => (
+                              <li key={idx}>{issue}</li>
+                            ))}
+                          </ul>
+                        )}
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#064c45] hover:bg-emerald-50 cursor-pointer"
+                          >
+                            Upload Another Photo
+                          </button>
+                          {analysis.status === 'UNSUPPORTED_SERVICE' && (
+                            <button
+                              type="button"
+                              onClick={scrollToCatalog}
+                              className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
+                            >
+                              Browse REVORA Services
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {analysis.status === 'LOW_CONFIDENCE' && (
+                      <div className="rounded-xl border border-emerald-300/40 bg-white/10 p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-200">
+                          <HelpCircle className="h-4 w-4" />
+                          <span>Need More Details</span>
+                        </div>
+                        <p className="text-sm font-medium text-white">{analysis.customerMessage}</p>
+                        {analysis.clarifyingQuestions?.length > 0 && (
+                          <ul className="space-y-1 text-xs text-emerald-100/90">
+                            {analysis.clarifyingQuestions.map((q, idx) => (
+                              <li key={idx}>• {q}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+
+                    {analysis.status === 'AI_FAILURE' && (
+                      <div className="rounded-xl border border-rose-300/40 bg-rose-500/20 p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-100">
+                          <AlertTriangle className="h-4 w-4" />
+                          <span>Analysis Unavailable</span>
+                        </div>
+                        <p className="text-sm font-medium text-white">{analysis.customerMessage}</p>
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              selectedFile
+                                ? handleFileChosen(selectedFile)
+                                : handleTextAnalyze(hint)
+                            }
+                            className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#064c45] hover:bg-emerald-50 cursor-pointer"
+                          >
+                            Try Again
+                          </button>
+                          <button
+                            type="button"
+                            onClick={scrollToCatalog}
+                            className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
+                          >
+                            Browse Services Manually
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Successful MATCHED result */}
+                {analysis && !analyzing && analysis.status === 'MATCHED' && analysis.matchedService && (
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
@@ -365,9 +688,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                           >
                             {analysis.severity} PRIORITY
                           </span>
-                          <span className="text-[11px] text-emerald-100/60">
-                            {analysis.analysisMode === 'GEMINI_VISION' ? 'Gemini Vision' : 'Smart Local Match'}
-                          </span>
+                          <span className="text-[11px] text-emerald-100/60">Gemini Vision</span>
                         </div>
                         <h3 className="mt-1.5 text-lg font-bold text-white">
                           {analysis.matchedService.name}
@@ -390,7 +711,6 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                       </div>
                     )}
 
-                    {/* Live Auto-Redirect Banner */}
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-[#064c45]">
                       <div className="text-xs font-medium">
                         {countdown !== null && !redirectPaused ? (
@@ -432,7 +752,6 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                       </div>
                     </div>
 
-                    {/* Alternative matches & assistant toggle */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         {analysis.alternativeServices?.length > 0 && (
@@ -477,17 +796,20 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
         {/* Inline Follow-Up Assistant Drawer */}
         {chatOpen && analysis && (
           <div className="relative z-10 border-t border-white/15 bg-[#053b35] px-7 py-5 sm:px-10">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <MessageSquare className="h-4 w-4 text-emerald-300" />
-                <span>Revora Assistant — Clarify or Ask About Pricing</span>
+                <span>
+                  {analysis.status === 'LOW_CONFIDENCE'
+                    ? 'Revora Assistant — Answer to Identify Your Service'
+                    : 'Revora Assistant — Clarify or Ask About Pricing'}
+                </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {[
-                  'What is included?',
-                  'How much does it start at?',
-                  'Is this urgent?',
-                ].map((q) => (
+                {(analysis.status === 'LOW_CONFIDENCE'
+                  ? ['Water is leaking from a pipe', 'Switchboard or wiring issue', 'Bathroom hard-water stains']
+                  : ['What is included?', 'How much does it start at?', 'Is this urgent?']
+                ).map((q) => (
                   <button
                     key={q}
                     type="button"
@@ -515,6 +837,13 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                       }`}
                     >
                       <p>{msg.text}</p>
+                      {msg.questions?.length > 0 && (
+                        <ul className="mt-1.5 space-y-1 text-xs text-emerald-200/90">
+                          {msg.questions.map((q, qIdx) => (
+                            <li key={qIdx}>• {q}</li>
+                          ))}
+                        </ul>
+                      )}
                       {msg.redirectPath && (
                         <button
                           type="button"
@@ -545,7 +874,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask about this issue, spare parts, or service plans in Hyderabad..."
+                placeholder="Describe the issue briefly so we can match the right REVORA service..."
                 className="flex-1 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-emerald-100/60 focus:border-white/50 focus:outline-none"
               />
               <button

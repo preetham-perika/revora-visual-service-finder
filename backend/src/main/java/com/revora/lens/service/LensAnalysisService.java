@@ -1,6 +1,7 @@
 package com.revora.lens.service;
 
 import com.revora.lens.config.RevoraProperties;
+import com.revora.lens.dto.AnalysisStatus;
 import com.revora.lens.dto.ImageAnalysisResponse;
 import com.revora.lens.dto.ImageAnalysisResponse.RedirectTarget;
 import com.revora.lens.dto.ImageAnalysisResponse.ServiceMatch;
@@ -12,15 +13,37 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class LensAnalysisService {
+
+    public static final double CONFIDENCE_THRESHOLD = 0.65;
+
+    public static final String MSG_UNRELATED =
+            "This image doesn't appear to show a home maintenance or care-related issue. Please upload a relevant image.";
+    public static final String MSG_UNRELATED_INPUT =
+            "This doesn't appear to be a home maintenance or care-related request. Please describe a home issue or upload a photo.";
+    public static final String MSG_BLURRY =
+            "We couldn't clearly identify the issue. Please upload a clearer picture with adequate lighting.";
+    public static final String MSG_MULTIPLE =
+            "We've detected multiple possible issues. Please upload a separate picture of each issue for better assistance.";
+    public static final String MSG_MULTIPLE_TEXT =
+            "We've detected multiple possible issues. Please mention one issue at a time or upload separate photos for better assistance.";
+    public static final String MSG_UNSUPPORTED =
+            "We've identified a possible issue, but REVORA does not currently provide this service.";
+    public static final String MSG_LOW_CONFIDENCE =
+            "We need a little more information to identify the issue. Please answer the following questions.";
+    public static final String MSG_AI_FAILURE =
+            "We're temporarily unable to analyse your image. Please try again or browse our services manually.";
+    public static final String MSG_DANGEROUS =
+            "This issue may require urgent professional attention. Please avoid attempting repairs yourself.";
 
     private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
             "image/jpeg",
@@ -33,10 +56,19 @@ public class LensAnalysisService {
 
     private static final long MAX_FILE_BYTES = 10L * 1024 * 1024; // 10 MB
 
+    private static final int MAX_CACHE_ENTRIES = 500;
+
     private final GeminiVisionService geminiVisionService;
     private final ServiceCatalogService catalogService;
     private final RevoraProperties properties;
-    private final Map<String, ImageAnalysisResponse> analysisCache = new ConcurrentHashMap<>();
+    private final Map<String, ImageAnalysisResponse> analysisCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, ImageAnalysisResponse> eldest) {
+                    return size() > MAX_CACHE_ENTRIES;
+                }
+            }
+    );
 
     public LensAnalysisService(
             GeminiVisionService geminiVisionService,
@@ -54,46 +86,70 @@ public class LensAnalysisService {
         String mimeType = resolveMimeType(image);
         byte[] bytes = image.getBytes();
 
-        GeminiVisionService.VisionOutcome outcome = geminiVisionService.analyzeImage(
-                bytes,
-                mimeType,
-                image.getOriginalFilename(),
-                userHint
-        );
+        VisionClassificationResult vision = geminiVisionService.analyzeImage(bytes, mimeType, userHint);
+        return buildAnalysisResponse(vision, "GEMINI_VISION", false);
+    }
 
-        VisionClassificationResult vision = outcome.result();
-        ServiceItem primaryService = catalogService.getBySlugOrDefault(vision.serviceSlug());
+    public ImageAnalysisResponse analyzeText(String userQuery) {
+        if (userQuery == null || userQuery.isBlank()) {
+            throw new IllegalArgumentException("Please describe or speak your home issue first.");
+        }
+        VisionClassificationResult vision = geminiVisionService.analyzeTextQuery(userQuery);
+        return buildAnalysisResponse(vision, "GEMINI_VOICE_TEXT", true);
+    }
 
-        double clampedConfidence = Math.max(0.0, Math.min(1.0, vision.confidence()));
-        ServiceMatch primaryMatch = toServiceMatch(primaryService, clampedConfidence, vision.matchReason());
-
-        List<ServiceMatch> alternatives = buildAlternatives(vision.alternativeSlugs(), primaryService.slug(), clampedConfidence);
+    private ImageAnalysisResponse buildAnalysisResponse(
+            VisionClassificationResult vision,
+            String analysisMode,
+            boolean isTextQuery
+    ) {
+        double normalizedConfidence = normalizeConfidence(vision.confidence());
+        AnalysisStatus resolvedStatus = resolveStatus(vision, normalizedConfidence);
 
         String analysisId = "rev-" + UUID.randomUUID().toString().substring(0, 8);
-        String redirectMode = (properties.redirectMode() != null && !properties.redirectMode().isBlank())
-                ? properties.redirectMode()
-                : "internal";
-        int autoRedirectSeconds = properties.autoRedirectSeconds() > 0 ? properties.autoRedirectSeconds() : 4;
+        boolean dangerous = vision.dangerous() || resolvedStatus == AnalysisStatus.DANGEROUS_ISSUE;
 
-        String internalPath = primaryService.redirectPath() + "?analysisId=" + analysisId;
-        RedirectTarget redirectTarget = new RedirectTarget(
-                redirectMode,
-                internalPath,
-                primaryService.externalUrl(),
-                vision.needsClarification() ? 0 : autoRedirectSeconds
-        );
+        Optional<ServiceItem> resolvedService = Optional.empty();
+        if (resolvedStatus == AnalysisStatus.MATCHED || resolvedStatus == AnalysisStatus.DANGEROUS_ISSUE) {
+            resolvedService = catalogService.findBySlug(vision.serviceSlug());
+            if (resolvedService.isEmpty() && resolvedStatus == AnalysisStatus.MATCHED) {
+                resolvedStatus = AnalysisStatus.UNSUPPORTED_SERVICE;
+            }
+        }
+
+        ServiceMatch primaryMatch = resolvedService
+                .map(s -> toServiceMatch(s, normalizedConfidence, vision.matchReason()))
+                .orElse(null);
+
+        List<ServiceMatch> alternatives = (resolvedStatus == AnalysisStatus.MATCHED && primaryMatch != null)
+                ? buildAlternatives(vision.alternativeSlugs(), primaryMatch.slug(), normalizedConfidence)
+                : List.of();
+
+        RedirectTarget redirectTarget = buildRedirectTarget(resolvedStatus, dangerous, primaryMatch, analysisId);
+
+        List<String> questions = (resolvedStatus == AnalysisStatus.LOW_CONFIDENCE)
+                ? normalizeClarifyingQuestions(vision.clarifyingQuestions())
+                : List.of();
+
+        List<String> detectedIssues = (resolvedStatus == AnalysisStatus.MULTIPLE_ISSUES && vision.detectedIssues() != null)
+                ? vision.detectedIssues()
+                : List.of();
 
         ImageAnalysisResponse response = new ImageAnalysisResponse(
                 analysisId,
-                outcome.mode(),
+                resolvedStatus,
+                customerMessageFor(resolvedStatus, isTextQuery),
+                analysisMode,
                 vision.detectedIssue(),
+                detectedIssues,
                 vision.visualSummary(),
-                normalizeSeverity(vision.severity()),
-                clampedConfidence,
-                vision.needsClarification(),
-                vision.clarifyingQuestion(),
+                dangerous ? "URGENT" : normalizeSeverity(vision.severity()),
+                normalizedConfidence,
+                dangerous,
+                resolvedStatus == AnalysisStatus.LOW_CONFIDENCE,
+                questions,
                 vision.recommendedAction(),
-                vision.safetyTip(),
+                dangerous ? MSG_DANGEROUS : vision.safetyTip(),
                 primaryMatch,
                 alternatives,
                 redirectTarget,
@@ -104,11 +160,88 @@ public class LensAnalysisService {
         return response;
     }
 
+    public ImageAnalysisResponse buildFailureResponse() {
+        return new ImageAnalysisResponse(
+                "err-" + UUID.randomUUID().toString().substring(0, 8),
+                AnalysisStatus.AI_FAILURE,
+                MSG_AI_FAILURE,
+                "GEMINI_VISION",
+                "Analysis unavailable",
+                List.of(),
+                "",
+                "MEDIUM",
+                0.0,
+                false,
+                false,
+                List.of(),
+                "Try uploading the photo again or browse REVORA services below.",
+                "",
+                null,
+                List.of(),
+                null,
+                Instant.now()
+        );
+    }
+
     public Optional<ImageAnalysisResponse> findAnalysis(String analysisId) {
         if (analysisId == null || analysisId.isBlank()) {
             return Optional.empty();
         }
         return Optional.ofNullable(analysisCache.get(analysisId));
+    }
+
+    private AnalysisStatus resolveStatus(VisionClassificationResult vision, double confidence) {
+        if (vision.status() == null) {
+            return confidence < CONFIDENCE_THRESHOLD ? AnalysisStatus.LOW_CONFIDENCE : AnalysisStatus.UNSUPPORTED_SERVICE;
+        }
+        if (vision.dangerous() || vision.status() == AnalysisStatus.DANGEROUS_ISSUE) {
+            return AnalysisStatus.DANGEROUS_ISSUE;
+        }
+        if (vision.status() == AnalysisStatus.MATCHED && confidence < CONFIDENCE_THRESHOLD) {
+            return AnalysisStatus.LOW_CONFIDENCE;
+        }
+        return vision.status();
+    }
+
+    private String customerMessageFor(AnalysisStatus status, boolean isTextQuery) {
+        return switch (status) {
+            case UNRELATED_IMAGE -> MSG_UNRELATED;
+            case UNRELATED_INPUT -> MSG_UNRELATED_INPUT;
+            case BLURRY_IMAGE -> MSG_BLURRY;
+            case MULTIPLE_ISSUES -> isTextQuery ? MSG_MULTIPLE_TEXT : MSG_MULTIPLE;
+            case UNSUPPORTED_SERVICE -> MSG_UNSUPPORTED;
+            case LOW_CONFIDENCE -> MSG_LOW_CONFIDENCE;
+            case AI_FAILURE -> MSG_AI_FAILURE;
+            case DANGEROUS_ISSUE -> MSG_DANGEROUS;
+            case MATCHED -> "We found the right REVORA service for your issue.";
+        };
+    }
+
+    private RedirectTarget buildRedirectTarget(
+            AnalysisStatus status,
+            boolean dangerous,
+            ServiceMatch primaryMatch,
+            String analysisId
+    ) {
+        if (status != AnalysisStatus.MATCHED || dangerous || primaryMatch == null) {
+            return null;
+        }
+        String redirectMode = (properties.redirectMode() != null && !properties.redirectMode().isBlank())
+                ? properties.redirectMode()
+                : "internal";
+        int autoRedirectSeconds = properties.autoRedirectSeconds() > 0 ? properties.autoRedirectSeconds() : 4;
+        String internalPath = primaryMatch.redirectPath() + "?analysisId=" + analysisId;
+        return new RedirectTarget(redirectMode, internalPath, primaryMatch.externalUrl(), autoRedirectSeconds);
+    }
+
+    private List<String> normalizeClarifyingQuestions(List<String> raw) {
+        if (raw != null && !raw.isEmpty()) {
+            return raw.stream().filter(q -> q != null && !q.isBlank()).limit(3).toList();
+        }
+        return List.of(
+                "Which room or appliance is shown in the photo?",
+                "Is there active water dripping, electrical sparking, or surface staining?"
+        );
     }
 
     private void validateImage(MultipartFile image) {
@@ -183,10 +316,15 @@ public class LensAnalysisService {
         };
     }
 
-    private void cacheAnalysis(String analysisId, ImageAnalysisResponse response) {
-        if (analysisCache.size() > 500) {
-            analysisCache.clear();
+    private double normalizeConfidence(double raw) {
+        if (Double.isNaN(raw) || Double.isInfinite(raw)) {
+            return 0.0;
         }
+        double scaled = (raw > 1.0 && raw <= 100.0) ? raw / 100.0 : raw;
+        return Math.max(0.0, Math.min(1.0, scaled));
+    }
+
+    private void cacheAnalysis(String analysisId, ImageAnalysisResponse response) {
         analysisCache.put(analysisId, response);
     }
 }
