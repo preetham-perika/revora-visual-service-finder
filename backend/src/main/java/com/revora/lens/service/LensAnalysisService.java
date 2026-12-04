@@ -410,9 +410,12 @@ public class LensAnalysisService {
             return contentType.toLowerCase();
         }
         String name = image.getOriginalFilename() != null ? image.getOriginalFilename().toLowerCase() : "";
+        if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
         if (name.endsWith(".png")) return "image/png";
         if (name.endsWith(".webp")) return "image/webp";
-        return "image/jpeg";
+        if (name.endsWith(".heic")) return "image/heic";
+        if (name.endsWith(".heif")) return "image/heif";
+        return "application/octet-stream";
     }
 
     private List<ServiceMatch> buildAlternatives(List<String> alternativeSlugs, String primarySlug, double primaryConfidence) {
