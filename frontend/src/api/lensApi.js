@@ -1,11 +1,17 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
+const MAINTENANCE_MESSAGE =
+  'Our service is temporarily under maintenance. Please try again shortly or browse our services directly.';
+
 async function handleResponse(res) {
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(data.message || `Request failed (${res.status})`);
+    if (res.status >= 500) {
+      throw new Error(MAINTENANCE_MESSAGE);
+    }
+    throw new Error(data?.message || data?.customerMessage || 'Unable to complete your request. Please try again.');
   }
-  return data;
+  return data ?? {};
 }
 
 async function postAnalysisRequest(url, options, fallbackFailureMessage) {
@@ -13,19 +19,28 @@ async function postAnalysisRequest(url, options, fallbackFailureMessage) {
     const res = await fetch(url, options);
     const data = await res.json().catch(() => null);
 
-    // 503 AI_FAILURE returns a structured ImageAnalysisResponse payload for the UI
+    // 503 AI_FAILURE returns a structured ImageAnalysisResponse payload from Spring Boot
     if (res.status === 503 && data?.status === 'AI_FAILURE') {
       return data;
     }
+    // Proxy 500/502/504 or backend down -> friendly maintenance notice instead of raw HTTP 500
+    if (res.status >= 500 || !data) {
+      return {
+        status: 'AI_FAILURE',
+        backendDown: true,
+        customerMessage: MAINTENANCE_MESSAGE,
+      };
+    }
     if (!res.ok) {
-      throw new Error(data?.message || data?.customerMessage || `Request failed (${res.status})`);
+      throw new Error(data?.message || data?.customerMessage || 'Unable to process your request. Please try again.');
     }
     return data;
   } catch (err) {
     if (err instanceof TypeError) {
       return {
         status: 'AI_FAILURE',
-        customerMessage: fallbackFailureMessage,
+        backendDown: true,
+        customerMessage: fallbackFailureMessage || MAINTENANCE_MESSAGE,
       };
     }
     throw err;
@@ -33,8 +48,16 @@ async function postAnalysisRequest(url, options, fallbackFailureMessage) {
 }
 
 export async function fetchHealth() {
-  const res = await fetch(`${API_BASE}/health`);
-  return handleResponse(res);
+  try {
+    const res = await fetch(`${API_BASE}/health`);
+    if (!res.ok) {
+      return { up: false };
+    }
+    const data = await res.json().catch(() => null);
+    return { up: data?.status === 'UP', ...(data || {}) };
+  } catch {
+    return { up: false };
+  }
 }
 
 export async function fetchServices() {
@@ -65,7 +88,7 @@ export async function analyzeProblemImage(file, hint = '') {
       method: 'POST',
       body: formData,
     },
-    "We're temporarily unable to analyse your image. Please try again or browse our services manually."
+    MAINTENANCE_MESSAGE
   );
 }
 
@@ -77,24 +100,38 @@ export async function analyzeProblemText(query) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: (query || '').trim() }),
     },
-    "We're temporarily unable to analyse your request right now. Please try again or browse our services manually."
+    MAINTENANCE_MESSAGE
   );
 }
 
 export async function sendLensChatMessage({ analysisId, currentServiceSlug, message }) {
-  const res = await fetch(`${API_BASE}/lens/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ analysisId, currentServiceSlug, message }),
-  });
-  return handleResponse(res);
+  try {
+    const res = await fetch(`${API_BASE}/lens/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ analysisId, currentServiceSlug, message }),
+    });
+    return await handleResponse(res);
+  } catch (err) {
+    if (err instanceof TypeError) {
+      throw new Error(MAINTENANCE_MESSAGE);
+    }
+    throw err;
+  }
 }
 
 export async function createServiceBooking(payload) {
-  const res = await fetch(`${API_BASE}/bookings`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return handleResponse(res);
+  try {
+    const res = await fetch(`${API_BASE}/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return await handleResponse(res);
+  } catch (err) {
+    if (err instanceof TypeError) {
+      throw new Error(MAINTENANCE_MESSAGE);
+    }
+    throw err;
+  }
 }

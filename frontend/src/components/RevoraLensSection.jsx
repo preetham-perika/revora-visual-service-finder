@@ -16,7 +16,7 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react';
-import { analyzeProblemImage, analyzeProblemText, sendLensChatMessage } from '../api/lensApi';
+import { analyzeProblemImage, analyzeProblemText, fetchHealth, sendLensChatMessage } from '../api/lensApi';
 import CameraModal from './CameraModal';
 
 const SEVERITY_BADGE = {
@@ -94,6 +94,16 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
   const [analysis, setAnalysis] = useState(null);
+  const [backendOnline, setBackendOnline] = useState(true);
+
+  const checkServiceHealth = async () => {
+    const status = await fetchHealth();
+    setBackendOnline(Boolean(status?.up));
+  };
+
+  useEffect(() => {
+    checkServiceHealth();
+  }, []);
 
   // Google Lens auto-redirect countdown state (only for MATCHED non-dangerous results)
   const [countdown, setCountdown] = useState(null);
@@ -151,6 +161,11 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
   };
 
   const applyAnalysisOutcome = (result) => {
+    if (result?.backendDown) {
+      setBackendOnline(false);
+    } else {
+      setBackendOnline(true);
+    }
     setAnalysis(result);
     if (result.status === 'LOW_CONFIDENCE') {
       setChatOpen(true);
@@ -360,6 +375,24 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                 Upload a photo of the problem and we&apos;ll help you find the right service.
               </p>
             </div>
+
+            {!backendOnline && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/40 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-200" />
+                  <span>
+                    This visual finder is temporarily under maintenance. Please try again shortly or browse services on THE REVORA.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={checkServiceHealth}
+                  className="rounded-lg bg-white/15 px-2.5 py-1 font-semibold text-white hover:bg-white/25 cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
             <form
               onSubmit={(e) => {
