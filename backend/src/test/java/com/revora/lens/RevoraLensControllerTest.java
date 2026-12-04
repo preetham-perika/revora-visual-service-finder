@@ -48,7 +48,7 @@ class RevoraLensControllerTest {
         mockMvc.perform(get("/api/v1/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.catalogSize").value(11));
+                .andExpect(jsonPath("$.catalogSize").value(15));
 
         mockMvc.perform(get("/api/v1/services"))
                 .andExpect(status().isOk())
@@ -291,5 +291,21 @@ class RevoraLensControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("CONFIRMED_REQUEST"))
                 .andExpect(jsonPath("$.serviceSlug").value("plumbing"));
+
+        // Instant text/voice matching (<2ms, no Gemini key needed)
+        mockMvc.perform(post("/api/v1/lens/text-match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\": \"plumber\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("MATCHED"))
+                .andExpect(jsonPath("$.analysisMode").value("LOCAL_TEXT_MATCH"))
+                .andExpect(jsonPath("$.matchedService.slug").value("plumbing"));
+
+        mockMvc.perform(post("/api/v1/lens/text-match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\": \"dog hair cutting\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("MATCHED"))
+                .andExpect(jsonPath("$.matchedService.slug").value("pet-care"));
     }
 }

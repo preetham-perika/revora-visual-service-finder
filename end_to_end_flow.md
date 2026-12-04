@@ -108,6 +108,10 @@ sequenceDiagram
 | `tech-care` | CARE | Tech Care & Smart Home Setup | ₹449 |
 | `aqua-care` | CARE | Aqua Care (Aquarium Maintenance) | ₹699 |
 | `revora-trust` | CARE | Revora Trust (Vacant Home Care) | ₹1,499 |
+| `pet-care` | CARE | Pet Care & At-Home Grooming | ₹1,199 |
+| `senior-safety` | CARE | Senior Safety & Home Retrofitting | ₹799 |
+| `home-passport` | CARE | Home Passport (Home Asset Log) | ₹999 |
+| `home-care-plans` | CARE | Home Care Lite & Plus Plans | ₹549 |
 
 ---
 

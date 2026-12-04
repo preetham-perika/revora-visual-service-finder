@@ -4,6 +4,7 @@ import com.revora.lens.config.RevoraProperties;
 import com.revora.lens.dto.ServiceItem;
 import org.springframework.stereotype.Service;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,35 +36,43 @@ public class ServiceCatalogService {
         return Optional.ofNullable(bySlug.get(slug.trim().toLowerCase()));
     }
 
+    public record ScoredMatch(ServiceItem service, int score) {
+    }
+
     /**
      * Matches free-text descriptions to the highest-scoring Revora service without guessing a default.
      */
     public Optional<ServiceItem> matchFromText(String text) {
+        List<ScoredMatch> matches = rankTextMatches(text);
+        return matches.isEmpty() ? Optional.empty() : Optional.of(matches.get(0).service());
+    }
+
+    public List<ScoredMatch> rankTextMatches(String text) {
         if (text == null || text.isBlank()) {
-            return Optional.empty();
+            return List.of();
         }
         String normalized = text.toLowerCase();
-        ServiceItem best = null;
-        int bestScore = 0;
 
-        for (ServiceItem item : catalog) {
-            int score = 0;
-            if (containsWholeTerm(normalized, item.slug().replace("-", " "))
-                    || containsWholeTerm(normalized, item.name().toLowerCase())) {
-                score += 6;
-            }
-            for (String keyword : item.keywords()) {
-                String kw = keyword.toLowerCase();
-                if (containsWholeTerm(normalized, kw)) {
-                    score += kw.contains(" ") ? 4 : 2;
-                }
-            }
-            if (score > bestScore) {
-                bestScore = score;
-                best = item;
+        return catalog.stream()
+                .map(item -> new ScoredMatch(item, scoreItem(item, normalized)))
+                .filter(m -> m.score() > 0)
+                .sorted(Comparator.comparingInt(ScoredMatch::score).reversed())
+                .toList();
+    }
+
+    private int scoreItem(ServiceItem item, String normalized) {
+        int score = 0;
+        if (containsWholeTerm(normalized, item.slug().replace("-", " "))
+                || containsWholeTerm(normalized, item.name().toLowerCase())) {
+            score += 6;
+        }
+        for (String keyword : item.keywords()) {
+            String kw = keyword.toLowerCase();
+            if (containsWholeTerm(normalized, kw)) {
+                score += kw.contains(" ") ? 4 : 2;
             }
         }
-        return Optional.ofNullable(best);
+        return score;
     }
 
     private boolean containsWholeTerm(String text, String term) {
@@ -91,7 +100,7 @@ public class ServiceCatalogService {
                         "45 - 90 mins",
                         "/services/plumbing",
                         baseUrl + "/#services",
-                        List.of("pipe", "leak", "leaking", "tap", "faucet", "sink", "basin", "drain", "clog", "water", "drip", "dripping", "valve", "flush", "toilet", "p-trap", "geyser pipe", "showerhead", "moisture"),
+                        List.of("plumber", "plumbing", "pipe", "leak", "leaking", "tap", "faucet", "sink", "basin", "drain", "clog", "water", "drip", "dripping", "valve", "flush", "toilet", "p-trap", "geyser pipe", "showerhead", "moisture"),
                         List.of("Leaking under-sink pipe or P-trap", "Dripping bathroom or kitchen faucet", "Blocked wash basin drain", "Toilet flush tank running continuously"),
                         List.of("15-point fixture leak inspection", "Washer/cartridge & seal check", "Clean workspace post-repair", "30-day Revora workmanship warranty")
                 ),
@@ -106,7 +115,7 @@ public class ServiceCatalogService {
                         "30 - 75 mins",
                         "/services/electrical",
                         baseUrl + "/#services",
-                        List.of("electric", "electrical", "switch", "socket", "outlet", "wire", "wiring", "burn", "burnt", "spark", "fan", "light", "bulb", "led", "mcb", "breaker", "fuse", "short", "plug", "dimmer"),
+                        List.of("electric", "electrical", "electrician", "switch", "socket", "outlet", "wire", "wiring", "burn", "burnt", "spark", "fan", "light", "bulb", "led", "mcb", "breaker", "fuse", "short", "plug", "dimmer"),
                         List.of("Burnt or sparking wall socket", "Loose modular switchboard", "Ceiling fan wobbling or capacitor failure", "Frequent MCB tripping"),
                         List.of("Voltage & earthing safety check", "Switchboard & wiring terminal tightening", "30-day Revora service guarantee")
                 ),
@@ -121,7 +130,7 @@ public class ServiceCatalogService {
                         "60 - 90 mins",
                         "/services/ac-care",
                         baseUrl + "/#services",
-                        List.of("ac", "air conditioner", "aircon", "split ac", "window ac", "cooling", "thermostat", "condenser", "coil", "vent", "ac drip", "ac leak", "ice", "frost"),
+                        List.of("ac", "ac service", "air conditioner", "air conditioning", "aircon", "split ac", "window ac", "cooling", "thermostat", "condenser", "coil", "vent", "ac drip", "ac leak", "ice", "frost"),
                         List.of("Water dripping from indoor AC unit", "Weak airflow or dusty evaporator coils", "Musty smell from AC vents", "Frost build-up on copper pipes"),
                         List.of("Waterproof jacket power-jet wash", "Drain pipe pressure clearing", "Cooling & airflow pressure test", "Anti-bacterial filter rinse")
                 ),
@@ -192,7 +201,7 @@ public class ServiceCatalogService {
                         "CARE",
                         "Wall dampness, mold patches, seepage & preventive home audit",
                         "Preventive visual inspection covering wall dampness, seepage indicators, mold/mildew patches, accessible plumbing joints, and shower-glass sealing.",
-                        599,
+                        699,
                         "60 mins",
                         "/services/revora-shield",
                         baseUrl + "/#services",
@@ -244,6 +253,66 @@ public class ServiceCatalogService {
                         List.of("vacant", "empty", "nri", "landlord", "property", "apartment", "balcony", "pigeon", "inspection", "oversight"),
                         List.of("Vacant apartment maintenance & leak monitoring", "Balcony dust/pigeon check while away", "Monthly live video walkthrough for owners"),
                         List.of("Monthly visual leak, mold & lock audit", "Live 1-on-1 video walkthrough", "Digital Home Passport condition log")
+                ),
+                new ServiceItem(
+                        "srv-pet-care",
+                        "pet-care",
+                        "Pet Care & At-Home Grooming",
+                        "CARE",
+                        "Dog bath, dog hair cutting, nail trim, coat brushing & cat grooming",
+                        "At-home hygienic pet grooming in Western Hyderabad for dogs and cats: bathing, blow-dry brushing, hygiene trim, hair cutting, and paw/nail care (non-veterinary, no sedation).",
+                        1199,
+                        "60 - 90 mins",
+                        "/services/pet-care",
+                        baseUrl + "/#services",
+                        List.of("pet", "dog", "puppy", "cat", "kitten", "grooming", "haircut", "hair cutting", "hair trim", "dog bath", "dog grooming", "fur", "paw", "nail trim", "shedding", "animal"),
+                        List.of("Dog bath + hair cutting at home", "Matted fur brushing & hygiene trim", "Cat grooming inquiry", "Dog nail & paw pad care"),
+                        List.of("Breed-appropriate gentle bath & blow-dry", "Hair cutting & hygiene trim", "Ear wipe & paw/nail care")
+                ),
+                new ServiceItem(
+                        "srv-senior-safety",
+                        "senior-safety",
+                        "Senior Safety & Home Retrofitting",
+                        "CARE",
+                        "Bathroom grab-bars, anti-slip flooring & fall-prevention retrofits",
+                        "Safety assessments and elder-friendly home retrofitting including heavy-duty stainless grab-bar installation, anti-slip bathroom strips, and handrail reinforcement.",
+                        799,
+                        "60 - 90 mins",
+                        "/services/senior-safety",
+                        baseUrl + "/#services",
+                        List.of("senior", "elderly", "grab bar", "handrail", "anti-slip", "slippery", "fall safety", "ramp", "retrofit", "wheelchair"),
+                        List.of("Slippery bathroom floor for elders", "Grab-bar installation near shower/commode", "Loose staircase handrail"),
+                        List.of("Room-by-room fall hazard audit", "Concealed-mount stainless grab-bar fitting", "Anti-slip step & tile treatment")
+                ),
+                new ServiceItem(
+                        "srv-home-passport",
+                        "home-passport",
+                        "Home Passport (Home Asset Log)",
+                        "CARE",
+                        "One-time inspection & digital record of home appliances and fixtures",
+                        "Structured documentation visit mapping serial numbers, warranties, electrical panels, plumbing valves, and upcoming service schedules for your flat or villa.",
+                        999,
+                        "90 mins",
+                        "/services/home-passport",
+                        baseUrl + "/#services",
+                        List.of("home passport", "documentation", "appliance record", "home audit", "inventory", "warranty log"),
+                        List.of("New apartment handover documentation", "Organizing appliance models & service history"),
+                        List.of("Complete fixture & appliance catalog", "Shutoff valve & MCB circuit labeling", "Preventive maintenance calendar")
+                ),
+                new ServiceItem(
+                        "srv-home-care-plans",
+                        "home-care-plans",
+                        "Home Care Lite & Plus Plans",
+                        "CARE",
+                        "Scheduled monthly minor home maintenance visits (1 or 2 visits/month)",
+                        "Recurring monthly upkeep covering minor plumbing, electrical, and carpentry touch-ups in one planned visit (Lite: 1 visit/mo from ₹549; Plus: 2 visits/mo from ₹999).",
+                        549,
+                        "Monthly Plan",
+                        "/services/home-care-plans",
+                        baseUrl + "/#services",
+                        List.of("home care", "home care lite", "home care plus", "monthly plan", "maintenance plan", "subscription"),
+                        List.of("Multiple small fixes every month", "Ongoing apartment upkeep without repeated bookings"),
+                        List.of("1–2 scheduled 60-min visits/month", "Covers minor plumbing, electrical & hardware tweaks", "Priority Hyderabad care coordinator")
                 )
         );
     }

@@ -328,7 +328,7 @@ class RevoraLensWireMockIntegrationTest {
 
         mockMvc.perform(post("/api/v1/lens/text-match")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"query\": \"My kitchen sink pipe is leaking\"}"))
+                        .content("{\"query\": \"Water started pooling behind my vanity panel after turning the knob\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("MATCHED"))
                 .andExpect(jsonPath("$.analysisMode").value("GEMINI_VOICE_TEXT"))

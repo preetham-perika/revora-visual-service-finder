@@ -180,6 +180,11 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     setAnalyzing(true);
     try {
       const result = await analyzeProblemText(query);
+      if (result.status === 'MATCHED' && !result.dangerous && result.matchedService) {
+        setAnalysis(result);
+        setTimeout(() => executeRedirect(result), 450);
+        return;
+      }
       applyAnalysisOutcome(result);
     } catch (err) {
       setError(err.message || 'Unable to analyze your description. Please try again.');
@@ -387,14 +392,61 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                   <button
                     type="submit"
                     disabled={analyzing}
-                    className="rounded-xl border border-white/25 bg-white/15 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-white/25 disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-white/25 disabled:opacity-60 cursor-pointer"
                   >
-                    Find
+                    {analyzing && !previewUrl ? (
+                      <>
+                        <Sparkles className="h-3.5 w-3.5 animate-spin" />
+                        <span>Finding...</span>
+                      </>
+                    ) : (
+                      <span>Find</span>
+                    )}
                   </button>
                 )}
               </div>
               {voiceError && (
                 <p className="text-xs text-amber-200">{voiceError}</p>
+              )}
+              {!previewUrl && analysis && analysis.status === 'MATCHED' && analysis.matchedService && (
+                <div className="flex items-center gap-2 rounded-xl bg-white/15 px-3.5 py-2 text-xs text-emerald-100">
+                  <Sparkles className="h-3.5 w-3.5 animate-pulse text-emerald-300" />
+                  <span>
+                    Matched <strong>{analysis.matchedService.name}</strong> — redirecting...
+                  </span>
+                </div>
+              )}
+              {!previewUrl && error && (
+                <div className="rounded-xl border border-rose-300/40 bg-rose-500/20 px-3.5 py-2.5 text-xs text-rose-100">
+                  {error}
+                </div>
+              )}
+              {!previewUrl && analysis && !analyzing && analysis.status !== 'MATCHED' && (
+                <div className="rounded-xl border border-amber-300/40 bg-black/25 px-3.5 py-2.5 text-xs space-y-1.5">
+                  <div className="font-semibold text-amber-200">
+                    {analysis.status === 'DANGEROUS_ISSUE' ? 'Potentially Dangerous Issue' : analysis.status.replace('_', ' ')}
+                  </div>
+                  <p className="text-white/95">{analysis.customerMessage}</p>
+                  {analysis.status === 'DANGEROUS_ISSUE' && analysis.matchedService && (
+                    <button
+                      type="button"
+                      onClick={() => executeRedirect(analysis)}
+                      className="mt-1 inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-900 cursor-pointer"
+                    >
+                      <span>Request Urgent {analysis.matchedService.name}</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  )}
+                  {analysis.status === 'UNSUPPORTED_SERVICE' && (
+                    <button
+                      type="button"
+                      onClick={scrollToCatalog}
+                      className="mt-1 inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25 cursor-pointer"
+                    >
+                      <span>Browse REVORA Services</span>
+                    </button>
+                  )}
+                </div>
               )}
             </form>
 
@@ -442,37 +494,11 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                 </button>
               )}
             </div>
-
-            <div className="flex flex-wrap items-center gap-3 text-xs text-emerald-100/75">
-              <span>Redirect destination:</span>
-              <button
-                type="button"
-                onClick={() => setRedirectMode('internal')}
-                className={`rounded-full px-2.5 py-0.5 transition cursor-pointer ${
-                  redirectMode === 'internal'
-                    ? 'bg-white text-[#064c45] font-semibold'
-                    : 'bg-white/10 text-emerald-100 hover:bg-white/20'
-                }`}
-              >
-                Live Service Page
-              </button>
-              <button
-                type="button"
-                onClick={() => setRedirectMode('external')}
-                className={`rounded-full px-2.5 py-0.5 transition cursor-pointer ${
-                  redirectMode === 'external'
-                    ? 'bg-white text-[#064c45] font-semibold'
-                    : 'bg-white/10 text-emerald-100 hover:bg-white/20'
-                }`}
-              >
-                therevora.in
-              </button>
-            </div>
           </div>
 
-          {/* Right Column */}
+          {/* Right Column: Always show Upload Photo dropzone until a photo is selected */}
           <div className="lg:col-span-6">
-            {!previewUrl && !analysis && !analyzing && !error ? (
+            {!previewUrl ? (
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -494,7 +520,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                   <Camera className="h-8 w-8 stroke-[1.75]" />
                 </div>
                 <p className="max-w-xs text-sm leading-relaxed text-emerald-50/85">
-                  No photo selected yet. Try a leaking pipe, a stain, or a broken fixture — or tap the mic to describe it.
+                  No photo selected yet. Try a leaking pipe, a stain, or a broken fixture.
                 </p>
                 <span className="mt-2 text-xs text-emerald-200/70">
                   Drag &amp; drop or click to browse (JPG, PNG, WEBP up to 10 MB)
@@ -502,50 +528,34 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
               </div>
             ) : (
               <div className="rounded-2xl border border-white/20 bg-black/25 p-4 backdrop-blur-md space-y-4">
-                {previewUrl ? (
-                  <div className="relative overflow-hidden rounded-xl bg-slate-950/60">
-                    <img
-                      src={previewUrl}
-                      alt="Uploaded home issue"
-                      className="h-48 w-full object-cover"
-                    />
+                <div className="relative overflow-hidden rounded-xl bg-slate-950/60">
+                  <img
+                    src={previewUrl}
+                    alt="Uploaded home issue"
+                    className="h-48 w-full object-cover"
+                  />
 
-                    {analyzing && (
-                      <div className="absolute inset-0 bg-[#053530]/60 backdrop-blur-[1px]">
-                        <div className="lens-scan-line absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-300 to-transparent shadow-[0_0_16px_3px_rgba(110,231,183,0.9)]" />
-                        <div className="absolute inset-4 rounded-lg border border-emerald-300/40" />
-                        <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between rounded-lg bg-black/60 px-3 py-1.5 text-xs text-emerald-100">
-                          <span className="flex items-center gap-2">
-                            <Sparkles className="h-3.5 w-3.5 animate-pulse text-emerald-300" />
-                            Revora Lens is analyzing your photo...
-                          </span>
-                          <span>Vision AI</span>
-                        </div>
+                  {analyzing && (
+                    <div className="absolute inset-0 bg-[#053530]/60 backdrop-blur-[1px]">
+                      <div className="lens-scan-line absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-300 to-transparent shadow-[0_0_16px_3px_rgba(110,231,183,0.9)]" />
+                      <div className="absolute inset-4 rounded-lg border border-emerald-300/40" />
+                      <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between rounded-lg bg-black/60 px-3 py-1.5 text-xs text-emerald-100">
+                        <span className="flex items-center gap-2">
+                          <Sparkles className="h-3.5 w-3.5 animate-pulse text-emerald-300" />
+                          Revora Lens is analyzing your photo...
+                        </span>
+                        <span>Vision AI</span>
                       </div>
-                    )}
+                    </div>
+                  )}
 
-                    {analysis && !analyzing && analysis.status === 'MATCHED' && (
-                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1 text-xs font-medium text-emerald-200 backdrop-blur-sm">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                        <span>{Math.round(analysis.confidence * 100)}% match</span>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between rounded-xl bg-white/10 px-3.5 py-2.5 text-xs text-emerald-100">
-                    <span className="flex items-center gap-2">
-                      <Mic className="h-4 w-4 text-emerald-300" />
-                      <span>
-                        {analyzing ? 'Analyzing your voice / text description...' : `Voice / Text query: "${hint}"`}
-                      </span>
-                    </span>
-                    {analysis && !analyzing && analysis.status === 'MATCHED' && (
-                      <span className="rounded-full bg-black/40 px-2.5 py-0.5 font-semibold text-emerald-200">
-                        {Math.round(analysis.confidence * 100)}% match
-                      </span>
-                    )}
-                  </div>
-                )}
+                  {analysis && !analyzing && analysis.status === 'MATCHED' && (
+                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1 text-xs font-medium text-emerald-200 backdrop-blur-sm">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>{Math.round(analysis.confidence * 100)}% match</span>
+                    </div>
+                  )}
+                </div>
 
                 {error && (
                   <div className="rounded-xl border border-rose-300/40 bg-rose-500/20 p-3 text-sm text-rose-100">

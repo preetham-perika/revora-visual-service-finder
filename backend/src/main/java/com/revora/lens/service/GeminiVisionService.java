@@ -102,7 +102,9 @@ public class GeminiVisionService {
                 Optional customer note: "%s"
 
                 Classify the image into EXACTLY ONE of these status values:
-                1. "UNRELATED_IMAGE" — Photos showing ONLY selfies, portraits, food, pets, vehicles, outdoor scenery, memes, documents, or anything NOT related to home maintenance, cleaning, appliance, or property care. IMPORTANT: If a person's hand or face is visible merely holding, pointing at, or standing next to a real household issue, ignore the person and classify the household issue normally.
+                1. "UNRELATED_IMAGE" — Photos showing ONLY selfies, human portraits, food, vehicles, outdoor scenery, memes, documents, or anything NOT covered by THE REVORA catalog. IMPORTANT:
+                   - If a person's hand or face is merely holding, pointing at, or standing next to a real home issue, ignore the person and classify the home issue.
+                   - Domestic pets (dogs, cats) needing grooming/bath/haircut belong to "pet-care", and fish tanks/aquariums belong to "aqua-care" — do NOT mark those as UNRELATED_IMAGE.
                 2. "BLURRY_IMAGE" — Too blurry, dark, overexposed, obstructed, or low-resolution to reliably tell what the object or issue is.
                 3. "MULTIPLE_ISSUES" — Two or more genuinely SEPARATE, unrelated trade problems in the same photo (e.g., a broken electrical switchboard AND a cracked wooden door). Do NOT use MULTIPLE_ISSUES when two symptoms share one root cause (e.g., a leaking sink pipe causing dampness underneath, or a dripping tap with hard-water scale); in those cause-and-effect cases, use MATCHED for the primary root-cause service and place the secondary service in alternativeSlugs.
                 4. "UNSUPPORTED_SERVICE" — Clearly shows a real issue/repair need, but REVORA does NOT offer that service (e.g., pest control, car/bike repair, exterior roofing, major civil/masonry reconstruction, HVAC duct fabrication, landscaping).

@@ -94,8 +94,155 @@ public class LensAnalysisService {
         if (userQuery == null || userQuery.isBlank()) {
             throw new IllegalArgumentException("Please describe or speak your home issue first.");
         }
-        VisionClassificationResult vision = geminiVisionService.analyzeTextQuery(userQuery);
-        return buildAnalysisResponse(vision, "GEMINI_VOICE_TEXT", true);
+        String trimmed = userQuery.trim();
+
+        // Fast-path (< 2ms): instant local classification for clear single-service or dangerous queries
+        Optional<ImageAnalysisResponse> fastMatch = tryFastTextClassification(trimmed);
+        if (fastMatch.isPresent()) {
+            return fastMatch.get();
+        }
+
+        // For nuanced/multi-clause queries, use Gemini if configured; otherwise classify safely without failing
+        if (properties.gemini() != null && properties.gemini().isConfigured()) {
+            VisionClassificationResult vision = geminiVisionService.analyzeTextQuery(trimmed);
+            return buildAnalysisResponse(vision, "GEMINI_VOICE_TEXT", true);
+        }
+        return buildLocalUnmatchedTextResponse(trimmed);
+    }
+
+    private Optional<ImageAnalysisResponse> tryFastTextClassification(String query) {
+        String lower = query.toLowerCase();
+
+        // 1. Detect immediate dangerous hazards
+        if (containsAny(lower, "sparking", "sparks", "electrical fire", "on fire", "smoke", "gas leak", "burning wire", "live wire")) {
+            boolean electrical = containsAny(lower, "wire", "switch", "socket", "mcb", "breaker", "spark");
+            boolean fireOrGas = containsAny(lower, "fire", "smoke", "gas leak");
+            VisionClassificationResult danger = new VisionClassificationResult(
+                    AnalysisStatus.DANGEROUS_ISSUE,
+                    fireOrGas ? null : (electrical ? "electrical" : null),
+                    List.of(),
+                    "Urgent safety hazard reported: " + query,
+                    List.of(),
+                    query,
+                    "URGENT",
+                    0.95,
+                    true,
+                    List.of(),
+                    fireOrGas
+                            ? "Shut off the main power/gas supply from a safe distance and move to safety immediately."
+                            : "Turn off the main MCB breaker and avoid touching any exposed or burnt fittings.",
+                    MSG_DANGEROUS,
+                    "Safety hazard keywords detected in request."
+            );
+            return Optional.of(buildAnalysisResponse(danger, "LOCAL_TEXT_MATCH", true));
+        }
+
+        // 2. Rank catalog matches in < 2ms
+        List<ServiceCatalogService.ScoredMatch> ranked = catalogService.rankTextMatches(query);
+        if (ranked.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // If user explicitly mentions two distinct services joined by "and" / ",", let full classifier handle MULTIPLE_ISSUES
+        if (ranked.size() >= 2 && (lower.contains(" and ") || lower.contains(","))
+                && ranked.get(1).score() >= 2) {
+            return Optional.empty();
+        }
+
+        ServiceCatalogService.ScoredMatch top = ranked.get(0);
+        // If query is short/direct (<= 4 words) or clearly matches one service, return immediately
+        int wordCount = query.split("\\s+").length;
+        if (wordCount <= 4 || top.score() >= 4) {
+            List<String> alts = ranked.stream()
+                    .skip(1)
+                    .limit(2)
+                    .map(m -> m.service().slug())
+                    .toList();
+            VisionClassificationResult matched = new VisionClassificationResult(
+                    AnalysisStatus.MATCHED,
+                    top.service().slug(),
+                    alts,
+                    top.service().name() + " — " + query,
+                    List.of(),
+                    "Matched your request directly to " + top.service().name() + ".",
+                    "MEDIUM",
+                    Math.min(0.96, 0.78 + (top.score() * 0.03)),
+                    false,
+                    List.of(),
+                    "Proceed to " + top.service().name() + " to book your Hyderabad visit.",
+                    "",
+                    "Instant keyword & catalog match."
+            );
+            return Optional.of(buildAnalysisResponse(matched, "LOCAL_TEXT_MATCH", true));
+        }
+        return Optional.empty();
+    }
+
+    private ImageAnalysisResponse buildLocalUnmatchedTextResponse(String query) {
+        String lower = query.toLowerCase();
+        List<ServiceCatalogService.ScoredMatch> ranked = catalogService.rankTextMatches(query);
+
+        if (ranked.size() >= 2 && (lower.contains(" and ") || lower.contains(","))) {
+            List<String> issues = ranked.stream().limit(3).map(m -> m.service().name()).toList();
+            return buildAnalysisResponse(new VisionClassificationResult(
+                    AnalysisStatus.MULTIPLE_ISSUES,
+                    null,
+                    List.of(),
+                    "Multiple separate services mentioned",
+                    issues,
+                    query,
+                    "MEDIUM",
+                    0.85,
+                    false,
+                    List.of(),
+                    "Please describe one issue at a time.",
+                    "",
+                    "Multiple distinct services detected."
+            ), "LOCAL_TEXT_MATCH", true);
+        }
+
+        if (containsAny(lower, "car", "bike", "vehicle", "mechanic", "pest", "termite", "cockroach", "roof", "painting", "painter", "construction", "masonry")) {
+            return buildAnalysisResponse(new VisionClassificationResult(
+                    AnalysisStatus.UNSUPPORTED_SERVICE,
+                    null,
+                    List.of(),
+                    "Requested service outside REVORA catalog",
+                    List.of(),
+                    query,
+                    "LOW",
+                    0.85,
+                    false,
+                    List.of(),
+                    "Browse available REVORA services below.",
+                    "",
+                    "Service is not in THE REVORA Hyderabad catalog."
+            ), "LOCAL_TEXT_MATCH", true);
+        }
+
+        return buildAnalysisResponse(new VisionClassificationResult(
+                AnalysisStatus.UNRELATED_INPUT,
+                null,
+                List.of(),
+                "Not a recognized home care request",
+                List.of(),
+                query,
+                "LOW",
+                0.85,
+                false,
+                List.of(),
+                "Describe a home repair, cleaning, pet grooming, or care need, or upload a photo.",
+                "",
+                "No REVORA service intent detected."
+        ), "LOCAL_TEXT_MATCH", true);
+    }
+
+    private boolean containsAny(String text, String... terms) {
+        for (String term : terms) {
+            if (text.contains(term)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ImageAnalysisResponse buildAnalysisResponse(

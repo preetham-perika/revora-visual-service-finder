@@ -8,7 +8,7 @@ async function handleResponse(res) {
   return data;
 }
 
-async function postAnalysisRequest(url, options) {
+async function postAnalysisRequest(url, options, fallbackFailureMessage) {
   try {
     const res = await fetch(url, options);
     const data = await res.json().catch(() => null);
@@ -25,8 +25,7 @@ async function postAnalysisRequest(url, options) {
     if (err instanceof TypeError) {
       return {
         status: 'AI_FAILURE',
-        customerMessage:
-          "We're temporarily unable to analyse your image. Please try again or browse our services manually.",
+        customerMessage: fallbackFailureMessage,
       };
     }
     throw err;
@@ -60,18 +59,26 @@ export async function analyzeProblemImage(file, hint = '') {
     formData.append('hint', hint.trim());
   }
 
-  return postAnalysisRequest(`${API_BASE}/lens/analyze`, {
-    method: 'POST',
-    body: formData,
-  });
+  return postAnalysisRequest(
+    `${API_BASE}/lens/analyze`,
+    {
+      method: 'POST',
+      body: formData,
+    },
+    "We're temporarily unable to analyse your image. Please try again or browse our services manually."
+  );
 }
 
 export async function analyzeProblemText(query) {
-  return postAnalysisRequest(`${API_BASE}/lens/text-match`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: (query || '').trim() }),
-  });
+  return postAnalysisRequest(
+    `${API_BASE}/lens/text-match`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: (query || '').trim() }),
+    },
+    "We're temporarily unable to analyse your request right now. Please try again or browse our services manually."
+  );
 }
 
 export async function sendLensChatMessage({ analysisId, currentServiceSlug, message }) {

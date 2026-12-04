@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, RefreshCw, X } from 'lucide-react';
+import { Camera, RefreshCw, Upload, X } from 'lucide-react';
 
 export default function CameraModal({ open, onClose, onCapture }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const nativeCameraInputRef = useRef(null);
+
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -14,28 +17,52 @@ export default function CameraModal({ open, onClose, onCapture }) {
     setError('');
     setReady(false);
 
-    async function startCamera() {
+    async function acquireStream() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('Live camera preview is unavailable in this browser. Use "Upload a Photo" instead.');
-        return;
+        throw new Error('LIVE_CAMERA_UNAVAILABLE');
       }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        return await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' } },
           audio: false,
         });
+      } catch (err) {
+        if (err?.name === 'OverconstrainedError' || err?.name === 'ConstraintNotSatisfiedError') {
+          return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        throw err;
+      }
+    }
+
+    async function startCamera() {
+      try {
+        const stream = await acquireStream();
         if (!active) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
         streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-          setReady(true);
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = stream;
+          video.onloadedmetadata = async () => {
+            try {
+              await video.play();
+              if (active) setReady(true);
+            } catch {
+              if (active) setError('Could not start camera preview. Use Device Camera / Choose Photo below.');
+            }
+          };
         }
       } catch (err) {
-        setError('Camera permission denied or no camera detected. You can upload a photo directly.');
+        if (!active) return;
+        if (err?.message === 'LIVE_CAMERA_UNAVAILABLE') {
+          setError('Live webcam preview requires HTTPS or localhost. Use "Open Device Camera / Photo" below.');
+        } else if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          setError('Camera permission is blocked in your browser. Allow camera access or use "Open Device Camera / Photo" below.');
+        } else {
+          setError('No live webcam was detected. Use "Open Device Camera / Photo" below to capture or pick a photo.');
+        }
       }
     }
 
@@ -48,7 +75,7 @@ export default function CameraModal({ open, onClose, onCapture }) {
         streamRef.current = null;
       }
     };
-  }, [open]);
+  }, [open, attempt]);
 
   if (!open) return null;
 
@@ -85,7 +112,7 @@ export default function CameraModal({ open, onClose, onCapture }) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 hover:text-white"
+            className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
             aria-label="Close camera"
           >
             <X className="h-5 w-5" />
@@ -93,8 +120,44 @@ export default function CameraModal({ open, onClose, onCapture }) {
         </div>
 
         <div className="relative aspect-video bg-black flex items-center justify-center">
+          <input
+            ref={nativeCameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                onCapture(file);
+                onClose();
+              }
+              e.target.value = '';
+            }}
+          />
+
           {error ? (
-            <div className="px-6 text-center text-sm text-emerald-100/90">{error}</div>
+            <div className="px-6 text-center space-y-4">
+              <p className="text-sm text-emerald-100/90">{error}</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => nativeCameraInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#074d46] hover:bg-emerald-50 cursor-pointer"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>Open Device Camera / Photo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAttempt((a) => a + 1)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Retry Camera</span>
+                </button>
+              </div>
+            </div>
           ) : (
             <>
               <video ref={videoRef} playsInline muted className="h-full w-full object-cover" />
@@ -103,7 +166,7 @@ export default function CameraModal({ open, onClose, onCapture }) {
           )}
         </div>
 
-        <div className="flex items-center justify-between px-5 py-4 bg-[#053a35]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 bg-[#053a35]">
           <span className="text-xs text-emerald-100/80">
             Point at the leaking pipe, stain, or broken fixture
           </span>
@@ -111,7 +174,7 @@ export default function CameraModal({ open, onClose, onCapture }) {
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-white/20 px-4 py-2 text-sm font-medium hover:bg-white/10"
+              className="rounded-xl border border-white/20 px-4 py-2 text-sm font-medium hover:bg-white/10 cursor-pointer"
             >
               Cancel
             </button>
@@ -119,7 +182,7 @@ export default function CameraModal({ open, onClose, onCapture }) {
               type="button"
               disabled={!ready || Boolean(error)}
               onClick={handleSnap}
-              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#074d46] shadow hover:bg-emerald-50 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#074d46] shadow hover:bg-emerald-50 disabled:opacity-50 cursor-pointer"
             >
               {ready ? <Camera className="h-4 w-4" /> : <RefreshCw className="h-4 w-4 animate-spin" />}
               Capture &amp; Analyze

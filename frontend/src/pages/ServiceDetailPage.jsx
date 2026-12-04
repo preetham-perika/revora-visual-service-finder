@@ -28,12 +28,46 @@ export default function ServiceDetailPage() {
   // Booking form state
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
-  const [locality, setLocality] = useState('Gachibowli, Hyderabad');
+  const [locality, setLocality] = useState('');
+  const [detectingLocation, setDetectingLocation] = useState(false);
   const [preferredSlot, setPreferredSlot] = useState('Today, 4:00 PM - 6:00 PM');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [booking, setBooking] = useState(null);
   const [bookingError, setBookingError] = useState('');
+
+  const handleDetectLocation = () => {
+    if (!navigator.geolocation) {
+      setBookingError('Geolocation is not supported in this browser. Please type your area.');
+      return;
+    }
+    setDetectingLocation(true);
+    setBookingError('');
+    navigator.geolocation.getCurrentPosition(
+      async ({ coords }) => {
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.latitude}&lon=${coords.longitude}`
+          );
+          const data = await res.json();
+          const addr = data?.address || {};
+          const label = [addr.suburb || addr.neighbourhood || addr.road, addr.city || addr.town || addr.state]
+            .filter(Boolean)
+            .join(', ');
+          setLocality(label || `${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`);
+        } catch {
+          setLocality(`${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`);
+        } finally {
+          setDetectingLocation(false);
+        }
+      },
+      () => {
+        setDetectingLocation(false);
+        setBookingError('Location access denied. Please enter your locality manually.');
+      },
+      { timeout: 8000 }
+    );
+  };
 
   useEffect(() => {
     let active = true;
@@ -247,7 +281,7 @@ export default function ServiceDetailPage() {
                   <h2 className="text-lg font-bold text-slate-900">Book {service.name}</h2>
                   <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
                     <MapPin className="h-3.5 w-3.5 text-[#064c45]" />
-                    Serving Western Hyderabad apartments &amp; villas
+                    Enter your area or auto-detect your current location
                   </p>
                 </div>
 
@@ -280,14 +314,24 @@ export default function ServiceDetailPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Hyderabad Locality / Community
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Your Locality / Community
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleDetectLocation}
+                      disabled={detectingLocation}
+                      className="text-[11px] font-semibold text-[#064c45] hover:underline disabled:opacity-50 cursor-pointer"
+                    >
+                      {detectingLocation ? 'Detecting...' : 'Use My Location'}
+                    </button>
+                  </div>
                   <input
                     required
                     value={locality}
                     onChange={(e) => setLocality(e.target.value)}
-                    placeholder="Gachibowli, Kondapur, Kokapet..."
+                    placeholder="Enter your area, apartment, or city..."
                     className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#064c45] focus:outline-none"
                   />
                 </div>
