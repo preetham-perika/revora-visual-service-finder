@@ -407,7 +407,8 @@ public class LensAnalysisService {
     private String resolveMimeType(MultipartFile image) {
         String contentType = image.getContentType();
         if (contentType != null && !contentType.isBlank() && !"application/octet-stream".equalsIgnoreCase(contentType)) {
-            return contentType.toLowerCase();
+            String normalized = contentType.toLowerCase();
+            return "image/jpg".equals(normalized) ? "image/jpeg" : normalized;
         }
         String name = image.getOriginalFilename() != null ? image.getOriginalFilename().toLowerCase() : "";
         if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";

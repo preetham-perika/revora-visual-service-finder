@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: revora-lens-backend
+  config:
+    import: optional:file:.env[.properties]
   servlet:
     multipart:
       enabled: true

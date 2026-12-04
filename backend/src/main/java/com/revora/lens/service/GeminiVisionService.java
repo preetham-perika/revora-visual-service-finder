@@ -186,9 +186,10 @@ public class GeminiVisionService {
     }
 
     private VisionClassificationResult executeJsonClassification(List<Map<String, Object>> parts) throws Exception {
-        String model = properties.gemini().model() != null && !properties.gemini().model().isBlank()
+        String primaryModel = properties.gemini().model() != null && !properties.gemini().model().isBlank()
                 ? properties.gemini().model()
                 : "gemini-2.0-flash";
+        String fallbackModel = "gemini-2.5-flash".equals(primaryModel) ? "gemini-2.0-flash" : "gemini-2.5-flash";
 
         Map<String, Object> requestBody = Map.of(
                 "contents", List.of(Map.of("parts", parts)),
@@ -198,12 +199,19 @@ public class GeminiVisionService {
                 )
         );
 
-        String responseJson = geminiRestClient.post()
-                .uri("/models/{model}:generateContent?key={key}", model, properties.gemini().apiKey())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(requestBody)
-                .retrieve()
-                .body(String.class);
+        String responseJson;
+        try {
+            responseJson = postToGemini(primaryModel, requestBody);
+        } catch (org.springframework.web.client.HttpStatusCodeException ex) {
+            int code = ex.getStatusCode().value();
+            log.warn("Gemini model '{}' returned HTTP {}: {}", primaryModel, code, ex.getResponseBodyAsString());
+            if (code == 404 || code == 429) {
+                log.info("Retrying Gemini request with fallback model '{}'", fallbackModel);
+                responseJson = postToGemini(fallbackModel, requestBody);
+            } else {
+                throw ex;
+            }
+        }
 
         JsonNode root = objectMapper.readTree(responseJson);
         String candidateText = root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText();
@@ -213,6 +221,15 @@ public class GeminiVisionService {
 
         String cleanedJson = stripMarkdownFences(candidateText);
         return objectMapper.readValue(cleanedJson, VisionClassificationResult.class);
+    }
+
+    private String postToGemini(String model, Map<String, Object> requestBody) {
+        return geminiRestClient.post()
+                .uri("/models/{model}:generateContent?key={key}", model, properties.gemini().apiKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestBody)
+                .retrieve()
+                .body(String.class);
     }
 
     private String callGeminiText(String systemContext, String userMessage) throws Exception {
