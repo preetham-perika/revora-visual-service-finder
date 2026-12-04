@@ -26,6 +26,17 @@ const SEVERITY_BADGE = {
   URGENT: 'bg-rose-500/30 text-rose-100 border-rose-300/50',
 };
 
+const STATUS_LABELS = {
+  UNRELATED_IMAGE: 'Please Upload a Relevant Photo',
+  UNRELATED_INPUT: 'Please Describe a Home Issue',
+  BLURRY_IMAGE: 'Clearer Photo Needed',
+  MULTIPLE_ISSUES: 'Multiple Issues Detected',
+  UNSUPPORTED_SERVICE: 'Service Not Available',
+  LOW_CONFIDENCE: 'Need More Details',
+  DANGEROUS_ISSUE: 'Urgent Safety Warning',
+  AI_FAILURE: 'Service Notice',
+};
+
 const MAX_UPLOAD_DIMENSION = 1280;
 const SKIP_COMPRESSION_BYTES = 350 * 1024; // 350 KB
 
@@ -323,9 +334,8 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     }
   };
 
-  const scrollToCatalog = () => {
-    const el = document.getElementById('revora-catalog');
-    if (el) el.scrollIntoView({ behavior: 'smooth' });
+  const openLiveServices = () => {
+    window.open('https://therevora.in', '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -424,7 +434,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
               {!previewUrl && analysis && !analyzing && analysis.status !== 'MATCHED' && (
                 <div className="rounded-xl border border-amber-300/40 bg-black/25 px-3.5 py-2.5 text-xs space-y-1.5">
                   <div className="font-semibold text-amber-200">
-                    {analysis.status === 'DANGEROUS_ISSUE' ? 'Potentially Dangerous Issue' : analysis.status.replace('_', ' ')}
+                    {STATUS_LABELS[analysis.status] || 'Service Notice'}
                   </div>
                   <p className="text-white/95">{analysis.customerMessage}</p>
                   {analysis.status === 'DANGEROUS_ISSUE' && analysis.matchedService && (
@@ -437,13 +447,14 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                       <ArrowRight className="h-3 w-3" />
                     </button>
                   )}
-                  {analysis.status === 'UNSUPPORTED_SERVICE' && (
+                  {(analysis.status === 'UNSUPPORTED_SERVICE' || analysis.status === 'AI_FAILURE') && (
                     <button
                       type="button"
-                      onClick={scrollToCatalog}
+                      onClick={openLiveServices}
                       className="mt-1 inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25 cursor-pointer"
                     >
-                      <span>Browse REVORA Services</span>
+                      <span>Browse Services</span>
+                      <ExternalLink className="h-3 w-3" />
                     </button>
                   )}
                 </div>
@@ -602,7 +613,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                       <div className="rounded-xl border border-amber-300/40 bg-amber-500/15 p-3.5 space-y-2.5">
                         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-200">
                           <AlertTriangle className="h-4 w-4" />
-                          <span>{analysis.status.replace('_', ' ')}</span>
+                          <span>{STATUS_LABELS[analysis.status] || 'Please Check Your Photo'}</span>
                         </div>
                         <p className="text-sm font-medium text-white">{analysis.customerMessage}</p>
                         {analysis.detectedIssues?.length > 0 && (
@@ -623,10 +634,10 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                           {analysis.status === 'UNSUPPORTED_SERVICE' && (
                             <button
                               type="button"
-                              onClick={scrollToCatalog}
+                              onClick={openLiveServices}
                               className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
                             >
-                              Browse REVORA Services
+                              Browse Services
                             </button>
                           )}
                         </div>
@@ -654,7 +665,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                       <div className="rounded-xl border border-rose-300/40 bg-rose-500/20 p-3.5 space-y-2.5">
                         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-100">
                           <AlertTriangle className="h-4 w-4" />
-                          <span>Analysis Unavailable</span>
+                          <span>{STATUS_LABELS.AI_FAILURE}</span>
                         </div>
                         <p className="text-sm font-medium text-white">{analysis.customerMessage}</p>
                         <div className="flex flex-wrap gap-2 pt-1">
@@ -671,10 +682,10 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                           </button>
                           <button
                             type="button"
-                            onClick={scrollToCatalog}
+                            onClick={openLiveServices}
                             className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
                           >
-                            Browse Services Manually
+                            Browse Services
                           </button>
                         </div>
                       </div>
