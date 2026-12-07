@@ -23,10 +23,10 @@ export default function CameraModal({ open, onClose, onCapture }) {
       if (active) {
         setInitializing(false);
         setError(
-          "Could not access a live camera on this device within 4 seconds. Please check your camera settings or upload a photo instead."
+          'Could not access a live camera on this device. Please check your camera settings or upload a photo instead.'
         );
       }
-    }, 4500);
+    }, 6000);
 
     async function acquireStream() {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -237,7 +237,7 @@ export default function CameraModal({ open, onClose, onCapture }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 bg-[#053a35]">
           <span className="text-xs text-emerald-100/80">
-            Point at the leaking pipe, stain, or broken fixture
+            Point your camera at the issue or area you need help with
           </span>
           <div className="flex gap-2">
             <button
