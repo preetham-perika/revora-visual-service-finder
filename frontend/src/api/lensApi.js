@@ -1,7 +1,23 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
+const ANALYSIS_TIMEOUT_MS = 10000;
+const HEALTH_TIMEOUT_MS = 4000;
+
+const TECHNICAL_TIMEOUT_MESSAGE =
+  "We're temporarily unable to analyse your image. Please try again or browse our services manually.";
+
 const MAINTENANCE_MESSAGE =
   'Our service is temporarily under maintenance. Please try again shortly or browse our services directly.';
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = ANALYSIS_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function handleResponse(res) {
   const data = await res.json().catch(() => null);
@@ -16,19 +32,19 @@ async function handleResponse(res) {
 
 async function postAnalysisRequest(url, options, fallbackFailureMessage) {
   try {
-    const res = await fetch(url, options);
+    const res = await fetchWithTimeout(url, options, ANALYSIS_TIMEOUT_MS);
     const data = await res.json().catch(() => null);
 
     // 503 AI_FAILURE returns a structured ImageAnalysisResponse payload from Spring Boot
     if (res.status === 503 && data?.status === 'AI_FAILURE') {
       return data;
     }
-    // Proxy 500/502/504 or backend down -> friendly maintenance notice instead of raw HTTP 500
+    // Proxy 500/502/504 or backend down -> friendly technical/maintenance notice
     if (res.status >= 500 || !data) {
       return {
         status: 'AI_FAILURE',
         backendDown: true,
-        customerMessage: MAINTENANCE_MESSAGE,
+        customerMessage: TECHNICAL_TIMEOUT_MESSAGE,
       };
     }
     if (!res.ok) {
@@ -36,11 +52,11 @@ async function postAnalysisRequest(url, options, fallbackFailureMessage) {
     }
     return data;
   } catch (err) {
-    if (err instanceof TypeError) {
+    if (err?.name === 'AbortError' || err instanceof TypeError) {
       return {
         status: 'AI_FAILURE',
         backendDown: true,
-        customerMessage: fallbackFailureMessage || MAINTENANCE_MESSAGE,
+        customerMessage: fallbackFailureMessage || TECHNICAL_TIMEOUT_MESSAGE,
       };
     }
     throw err;
@@ -49,7 +65,7 @@ async function postAnalysisRequest(url, options, fallbackFailureMessage) {
 
 export async function fetchHealth() {
   try {
-    const res = await fetch(`${API_BASE}/health`);
+    const res = await fetchWithTimeout(`${API_BASE}/health`, {}, HEALTH_TIMEOUT_MS);
     if (!res.ok) {
       return { up: false };
     }
@@ -61,17 +77,17 @@ export async function fetchHealth() {
 }
 
 export async function fetchServices() {
-  const res = await fetch(`${API_BASE}/services`);
+  const res = await fetchWithTimeout(`${API_BASE}/services`, {}, HEALTH_TIMEOUT_MS);
   return handleResponse(res);
 }
 
 export async function fetchServiceBySlug(slug) {
-  const res = await fetch(`${API_BASE}/services/${encodeURIComponent(slug)}`);
+  const res = await fetchWithTimeout(`${API_BASE}/services/${encodeURIComponent(slug)}`, {}, HEALTH_TIMEOUT_MS);
   return handleResponse(res);
 }
 
 export async function fetchAnalysisById(analysisId) {
-  const res = await fetch(`${API_BASE}/lens/analysis/${encodeURIComponent(analysisId)}`);
+  const res = await fetchWithTimeout(`${API_BASE}/lens/analysis/${encodeURIComponent(analysisId)}`, {}, HEALTH_TIMEOUT_MS);
   return handleResponse(res);
 }
 
@@ -88,7 +104,7 @@ export async function analyzeProblemImage(file, hint = '') {
       method: 'POST',
       body: formData,
     },
-    MAINTENANCE_MESSAGE
+    TECHNICAL_TIMEOUT_MESSAGE
   );
 }
 
@@ -100,20 +116,24 @@ export async function analyzeProblemText(query) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: (query || '').trim() }),
     },
-    MAINTENANCE_MESSAGE
+    TECHNICAL_TIMEOUT_MESSAGE
   );
 }
 
 export async function sendLensChatMessage({ analysisId, currentServiceSlug, message }) {
   try {
-    const res = await fetch(`${API_BASE}/lens/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ analysisId, currentServiceSlug, message }),
-    });
+    const res = await fetchWithTimeout(
+      `${API_BASE}/lens/chat`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ analysisId, currentServiceSlug, message }),
+      },
+      ANALYSIS_TIMEOUT_MS
+    );
     return await handleResponse(res);
   } catch (err) {
-    if (err instanceof TypeError) {
+    if (err?.name === 'AbortError' || err instanceof TypeError) {
       throw new Error(MAINTENANCE_MESSAGE);
     }
     throw err;
@@ -122,14 +142,18 @@ export async function sendLensChatMessage({ analysisId, currentServiceSlug, mess
 
 export async function createServiceBooking(payload) {
   try {
-    const res = await fetch(`${API_BASE}/bookings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    const res = await fetchWithTimeout(
+      `${API_BASE}/bookings`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      ANALYSIS_TIMEOUT_MS
+    );
     return await handleResponse(res);
   } catch (err) {
-    if (err instanceof TypeError) {
+    if (err?.name === 'AbortError' || err instanceof TypeError) {
       throw new Error(MAINTENANCE_MESSAGE);
     }
     throw err;

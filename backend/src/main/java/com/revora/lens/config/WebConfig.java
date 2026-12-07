@@ -34,11 +34,11 @@ public class WebConfig implements WebMvcConfigurer {
     @Bean
     public RestClient geminiRestClient(RestClient.Builder builder) {
         int timeoutSeconds = properties.gemini() != null && properties.gemini().timeoutSeconds() > 0
-                ? properties.gemini().timeoutSeconds()
-                : 25;
+                ? Math.min(properties.gemini().timeoutSeconds(), 9)
+                : 8;
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(10));
+        factory.setConnectTimeout(Duration.ofSeconds(4));
         factory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
 
         String baseUrl = properties.gemini() != null && properties.gemini().baseUrl() != null

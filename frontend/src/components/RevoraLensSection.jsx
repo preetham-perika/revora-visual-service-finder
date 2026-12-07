@@ -45,9 +45,16 @@ async function compressImageIfNeeded(file) {
   try {
     const objectUrl = URL.createObjectURL(file);
     const img = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Image decode timeout')), 2000);
       const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = reject;
+      el.onload = () => {
+        clearTimeout(timer);
+        resolve(el);
+      };
+      el.onerror = (e) => {
+        clearTimeout(timer);
+        reject(e);
+      };
       el.src = objectUrl;
     });
     URL.revokeObjectURL(objectUrl);

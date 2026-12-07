@@ -21,7 +21,7 @@ revora:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-2.0-flash}
     base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
-    timeout-seconds: 25
+    timeout-seconds: 8
 
 springdoc:
   swagger-ui:
