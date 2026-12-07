@@ -90,7 +90,7 @@ public class GeminiVisionService {
         String catalogSummary = buildCatalogPromptSummary();
         String model = properties.gemini().model() != null && !properties.gemini().model().isBlank()
                 ? properties.gemini().model()
-                : "gemini-2.0-flash";
+                : "gemini-3.5-flash-lite";
 
         String prompt = """
                 You are Revora Lens, the visual diagnostic AI for THE REVORA (Home Services in Hyderabad).
@@ -145,7 +145,7 @@ public class GeminiVisionService {
         String catalogSummary = buildCatalogPromptSummary();
         String model = properties.gemini().model() != null && !properties.gemini().model().isBlank()
                 ? properties.gemini().model()
-                : "gemini-2.0-flash";
+                : "gemini-3.5-flash-lite";
 
         String prompt = """
                 You are Revora Lens, the diagnostic AI for THE REVORA (Home Services in Hyderabad).
@@ -188,8 +188,8 @@ public class GeminiVisionService {
     private VisionClassificationResult executeJsonClassification(List<Map<String, Object>> parts) throws Exception {
         String primaryModel = properties.gemini().model() != null && !properties.gemini().model().isBlank()
                 ? properties.gemini().model()
-                : "gemini-2.0-flash";
-        String fallbackModel = "gemini-2.5-flash".equals(primaryModel) ? "gemini-2.0-flash" : "gemini-2.5-flash";
+                : "gemini-3.5-flash-lite";
+        String fallbackModel = "gemini-3.5-flash".equals(primaryModel) ? "gemini-3.5-flash-lite" : "gemini-3.5-flash";
 
         Map<String, Object> requestBody = Map.of(
                 "contents", List.of(Map.of("parts", parts)),
@@ -235,7 +235,7 @@ public class GeminiVisionService {
     private String callGeminiText(String systemContext, String userMessage) throws Exception {
         String model = properties.gemini().model() != null && !properties.gemini().model().isBlank()
                 ? properties.gemini().model()
-                : "gemini-2.0-flash";
+                : "gemini-3.5-flash-lite";
 
         Map<String, Object> requestBody = Map.of(
                 "contents", List.of(
