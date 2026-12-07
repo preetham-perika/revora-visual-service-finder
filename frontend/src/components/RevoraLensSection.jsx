@@ -8,15 +8,13 @@ import {
   ExternalLink,
   HelpCircle,
   MessageSquare,
-  Mic,
-  MicOff,
   RotateCcw,
   Send,
   ShieldAlert,
   Sparkles,
   Upload,
 } from 'lucide-react';
-import { analyzeProblemImage, analyzeProblemText, fetchHealth, sendLensChatMessage } from '../api/lensApi';
+import { analyzeProblemImage, fetchHealth, sendLensChatMessage } from '../api/lensApi';
 import CameraModal from './CameraModal';
 
 const SEVERITY_BADGE = {
@@ -80,16 +78,8 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
-  const [hint, setHint] = useState('');
   const [dragActive, setDragActive] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
-
-  // Voice input state (Web Speech API)
-  const recognitionRef = useRef(null);
-  const [listening, setListening] = useState(false);
-  const [voiceError, setVoiceError] = useState('');
-  const speechSupported =
-    typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
@@ -119,13 +109,6 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
   useEffect(() => {
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // ignore cleanup errors
-        }
-      }
     };
   }, [previewUrl]);
 
@@ -186,86 +169,9 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     }
   };
 
-  const handleTextAnalyze = async (textOverride) => {
-    const query = (textOverride ?? hint).trim();
-    if (!query || analyzing) return;
-
-    setError('');
-    setVoiceError('');
-    setAnalysis(null);
-    setChatMessages([]);
-    setRedirectPaused(false);
-    setCountdown(null);
-    setChatOpen(false);
-
-    if (selectedFile) {
-      await handleFileChosen(selectedFile, query);
-      return;
-    }
-
-    setAnalyzing(true);
-    try {
-      const result = await analyzeProblemText(query);
-      if (result.status === 'MATCHED' && !result.dangerous && result.matchedService) {
-        setAnalysis(result);
-        setTimeout(() => executeRedirect(result), 450);
-        return;
-      }
-      applyAnalysisOutcome(result);
-    } catch (err) {
-      setError(err.message || 'Unable to analyze your description. Please try again.');
-    } finally {
-      setAnalyzing(false);
-    }
-  };
-
-  const toggleVoiceInput = () => {
-    setVoiceError('');
-    if (!speechSupported) {
-      setVoiceError('Microphone speech recognition is not supported in this browser. Type your issue or upload a photo.');
-      return;
-    }
-
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      return;
-    }
-
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'en-IN';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => setListening(true);
-    recognition.onend = () => setListening(false);
-    recognition.onerror = (event) => {
-      setListening(false);
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setVoiceError('Microphone permission denied. Type your issue or upload a photo instead.');
-      } else if (event.error === 'no-speech') {
-        setVoiceError("We couldn't hear anything clearly. Tap the mic and speak again.");
-      } else {
-        setVoiceError('Could not capture voice note. Type your issue or upload a photo.');
-      }
-    };
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript?.trim() || '';
-      if (transcript) {
-        setHint(transcript);
-        handleTextAnalyze(transcript);
-      }
-    };
-
-    recognitionRef.current = recognition;
-    recognition.start();
-  };
-
-  const handleFileChosen = async (file, customHint = hint) => {
+  const handleFileChosen = async (file) => {
     if (!file) return;
     setError('');
-    setVoiceError('');
     setAnalysis(null);
     setChatMessages([]);
     setRedirectPaused(false);
@@ -280,7 +186,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     setAnalyzing(true);
     try {
       const optimizedFile = await compressImageIfNeeded(file);
-      const result = await analyzeProblemImage(optimizedFile, customHint);
+      const result = await analyzeProblemImage(optimizedFile);
       applyAnalysisOutcome(result);
     } catch (err) {
       setError(err.message || 'Unable to analyze image. Please try again.');
@@ -300,9 +206,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setSelectedFile(null);
     setPreviewUrl('');
-    setHint('');
     setError('');
-    setVoiceError('');
     setAnalysis(null);
     setCountdown(null);
     setRedirectPaused(false);
@@ -393,106 +297,6 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                 </button>
               </div>
             )}
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleTextAnalyze();
-              }}
-              className="max-w-md space-y-1.5"
-            >
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    value={hint}
-                    onChange={(e) => setHint(e.target.value)}
-                    placeholder={
-                      listening
-                        ? 'Listening... speak your home issue'
-                        : 'Speak or type issue (e.g., leaking kitchen pipe)...'
-                    }
-                    className="w-full rounded-xl border border-white/20 bg-white/10 py-2.5 pl-4 pr-11 text-sm text-white placeholder:text-emerald-100/60 focus:border-white/50 focus:outline-none focus:ring-2 focus:ring-white/20"
-                  />
-                  {speechSupported && (
-                    <button
-                      type="button"
-                      onClick={toggleVoiceInput}
-                      disabled={analyzing}
-                      title={listening ? 'Stop voice input' : 'Speak your home issue'}
-                      aria-label={listening ? 'Stop voice input' : 'Speak your home issue'}
-                      className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 transition cursor-pointer ${
-                        listening
-                          ? 'bg-rose-500 text-white animate-pulse'
-                          : 'text-emerald-100/80 hover:bg-white/15 hover:text-white'
-                      }`}
-                    >
-                      {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                    </button>
-                  )}
-                </div>
-                {hint.trim() && (
-                  <button
-                    type="submit"
-                    disabled={analyzing}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-white/25 disabled:opacity-60 cursor-pointer"
-                  >
-                    {analyzing && !previewUrl ? (
-                      <>
-                        <Sparkles className="h-3.5 w-3.5 animate-spin" />
-                        <span>Finding...</span>
-                      </>
-                    ) : (
-                      <span>Find</span>
-                    )}
-                  </button>
-                )}
-              </div>
-              {voiceError && (
-                <p className="text-xs text-amber-200">{voiceError}</p>
-              )}
-              {!previewUrl && analysis && analysis.status === 'MATCHED' && analysis.matchedService && (
-                <div className="flex items-center gap-2 rounded-xl bg-white/15 px-3.5 py-2 text-xs text-emerald-100">
-                  <Sparkles className="h-3.5 w-3.5 animate-pulse text-emerald-300" />
-                  <span>
-                    Matched <strong>{analysis.matchedService.name}</strong> — redirecting...
-                  </span>
-                </div>
-              )}
-              {!previewUrl && error && (
-                <div className="rounded-xl border border-rose-300/40 bg-rose-500/20 px-3.5 py-2.5 text-xs text-rose-100">
-                  {error}
-                </div>
-              )}
-              {!previewUrl && analysis && !analyzing && analysis.status !== 'MATCHED' && (
-                <div className="rounded-xl border border-amber-300/40 bg-black/25 px-3.5 py-2.5 text-xs space-y-1.5">
-                  <div className="font-semibold text-amber-200">
-                    {STATUS_LABELS[analysis.status] || 'Service Notice'}
-                  </div>
-                  <p className="text-white/95">{analysis.customerMessage}</p>
-                  {analysis.status === 'DANGEROUS_ISSUE' && analysis.matchedService && (
-                    <button
-                      type="button"
-                      onClick={() => executeRedirect(analysis)}
-                      className="mt-1 inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-900 cursor-pointer"
-                    >
-                      <span>Request Urgent {analysis.matchedService.name}</span>
-                      <ArrowRight className="h-3 w-3" />
-                    </button>
-                  )}
-                  {(analysis.status === 'UNSUPPORTED_SERVICE' || analysis.status === 'AI_FAILURE') && (
-                    <button
-                      type="button"
-                      onClick={openLiveServices}
-                      className="mt-1 inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25 cursor-pointer"
-                    >
-                      <span>Browse Services</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-              )}
-            </form>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <input
@@ -704,11 +508,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                         <div className="flex flex-wrap gap-2 pt-1">
                           <button
                             type="button"
-                            onClick={() =>
-                              selectedFile
-                                ? handleFileChosen(selectedFile)
-                                : handleTextAnalyze(hint)
-                            }
+                            onClick={() => selectedFile && handleFileChosen(selectedFile)}
                             className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#064c45] hover:bg-emerald-50 cursor-pointer"
                           >
                             Try Again
