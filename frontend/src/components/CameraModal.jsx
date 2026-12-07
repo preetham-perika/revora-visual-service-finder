@@ -8,6 +8,7 @@ export default function CameraModal({ open, onClose, onCapture }) {
 
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
+  const [initializing, setInitializing] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -16,6 +17,16 @@ export default function CameraModal({ open, onClose, onCapture }) {
     let active = true;
     setError('');
     setReady(false);
+    setInitializing(true);
+
+    const startupTimer = setTimeout(() => {
+      if (active) {
+        setInitializing(false);
+        setError(
+          "Could not access a live camera on this device within 4 seconds. Please check your camera settings or upload a photo instead."
+        );
+      }
+    }, 4500);
 
     async function acquireStream() {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -41,6 +52,37 @@ export default function CameraModal({ open, onClose, onCapture }) {
       }
     }
 
+    async function attachAndPlay(stream) {
+      const video = videoRef.current;
+      if (!video) return;
+
+      video.srcObject = stream;
+      const startPlayback = async () => {
+        try {
+          await video.play();
+          if (active) {
+            clearTimeout(startupTimer);
+            setInitializing(false);
+            setReady(true);
+          }
+        } catch {
+          if (active) {
+            clearTimeout(startupTimer);
+            setInitializing(false);
+            setError(
+              'Unable to start live camera preview on this device. Please check your camera settings or upload a photo instead.'
+            );
+          }
+        }
+      };
+
+      if (video.readyState >= 1) {
+        await startPlayback();
+      } else {
+        video.onloadedmetadata = startPlayback;
+      }
+    }
+
     async function startCamera() {
       try {
         const stream = await acquireStream();
@@ -49,24 +91,11 @@ export default function CameraModal({ open, onClose, onCapture }) {
           return;
         }
         streamRef.current = stream;
-        const video = videoRef.current;
-        if (video) {
-          video.srcObject = stream;
-          video.onloadedmetadata = async () => {
-            try {
-              await video.play();
-              if (active) setReady(true);
-            } catch {
-              if (active) {
-                setError(
-                  'Unable to start live camera preview on this device. Please check your camera settings or upload a photo instead.'
-                );
-              }
-            }
-          };
-        }
+        await attachAndPlay(stream);
       } catch (err) {
         if (!active) return;
+        clearTimeout(startupTimer);
+        setInitializing(false);
         if (err?.message === 'LIVE_CAMERA_UNAVAILABLE') {
           setError(
             "The device or browser you're currently using does not support live camera access. Please check your browser/camera settings or upload a photo instead."
@@ -77,7 +106,7 @@ export default function CameraModal({ open, onClose, onCapture }) {
           );
         } else if (err?.name === 'NotReadableError' || err?.name === 'TrackStartError') {
           setError(
-            'Your camera is currently in use by another app or blocked by system privacy settings. Please check your camera settings and try again.'
+            'Your camera is currently being used by another app or blocked by system privacy settings. Please check your camera settings and try again.'
           );
         } else {
           setError(
@@ -91,6 +120,7 @@ export default function CameraModal({ open, onClose, onCapture }) {
 
     return () => {
       active = false;
+      clearTimeout(startupTimer);
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
@@ -102,17 +132,24 @@ export default function CameraModal({ open, onClose, onCapture }) {
 
   const handleSnap = () => {
     const video = videoRef.current;
-    if (!video || !ready) return;
+    if (!video || !ready || video.videoWidth === 0) {
+      setError('Camera frame is not ready yet. Please retry or upload a photo instead.');
+      return;
+    }
 
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth || 1280;
     canvas.height = video.videoHeight || 720;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
     canvas.toBlob(
       (blob) => {
-        if (!blob) return;
+        if (!blob) {
+          setError('Could not capture photo from camera. Please try again or upload a photo.');
+          return;
+        }
         const file = new File([blob], `revora-capture-${Date.now()}.jpg`, { type: 'image/jpeg' });
         onCapture(file);
         onClose();
@@ -185,7 +222,15 @@ export default function CameraModal({ open, onClose, onCapture }) {
           ) : (
             <>
               <video ref={videoRef} playsInline muted className="h-full w-full object-cover" />
-              <div className="pointer-events-none absolute inset-6 rounded-xl border-2 border-dashed border-emerald-300/60" />
+              {initializing && !ready && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/75 text-xs text-emerald-100">
+                  <RefreshCw className="h-5 w-5 animate-spin text-emerald-300" />
+                  <span>Starting camera...</span>
+                </div>
+              )}
+              {ready && (
+                <div className="pointer-events-none absolute inset-6 rounded-xl border-2 border-dashed border-emerald-300/60" />
+              )}
             </>
           )}
         </div>
@@ -202,15 +247,16 @@ export default function CameraModal({ open, onClose, onCapture }) {
             >
               Cancel
             </button>
-            <button
-              type="button"
-              disabled={!ready || Boolean(error)}
-              onClick={handleSnap}
-              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#074d46] shadow hover:bg-emerald-50 disabled:opacity-50 cursor-pointer"
-            >
-              {ready ? <Camera className="h-4 w-4" /> : <RefreshCw className="h-4 w-4 animate-spin" />}
-              Capture &amp; Analyze
-            </button>
+            {ready && !error && (
+              <button
+                type="button"
+                onClick={handleSnap}
+                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#074d46] shadow hover:bg-emerald-50 cursor-pointer"
+              >
+                <Camera className="h-4 w-4" />
+                <span>Capture &amp; Analyze</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
