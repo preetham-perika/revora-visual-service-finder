@@ -82,7 +82,7 @@ public class ServiceCatalogService {
 
     private String normalizeBaseUrl(String baseUrl) {
         if (baseUrl == null || baseUrl.isBlank()) {
-            return "https://therevora.in";
+            return "https://www.therevora.in";
         }
         return baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     }
@@ -95,11 +95,11 @@ public class ServiceCatalogService {
                         "Plumbing & Leak Repair",
                         "FIX",
                         "Leaking pipes, dripping taps, clogged drains & basin fittings",
-                        "Background-verified Revora technicians for tap/faucet repair, sink and P-trap leaks, angle valve replacement, flush tanks, and bathroom pipework across Western Hyderabad.",
+                        "Background-verified Revora technicians for tap/faucet repair, sink and P-trap leaks, angle valve replacement, flush tanks, and bathroom pipework.",
                         299,
                         "45 - 90 mins",
                         "/services/plumbing",
-                        baseUrl + "/#services",
+                        baseUrl + "/services?group=FIX&category=PLUMBING",
                         List.of("plumber", "plumbing", "pipe", "leak", "leaking", "tap", "faucet", "sink", "basin", "drain", "clog", "water", "drip", "dripping", "valve", "flush", "toilet", "p-trap", "geyser pipe", "showerhead", "moisture"),
                         List.of("Leaking under-sink pipe or P-trap", "Dripping bathroom or kitchen faucet", "Blocked wash basin drain", "Toilet flush tank running continuously"),
                         List.of("15-point fixture leak inspection", "Washer/cartridge & seal check", "Clean workspace post-repair", "30-day Revora workmanship warranty")
@@ -114,7 +114,7 @@ public class ServiceCatalogService {
                         249,
                         "30 - 75 mins",
                         "/services/electrical",
-                        baseUrl + "/#services",
+                        baseUrl + "/services?group=FIX&category=ELECTRICAL",
                         List.of("electric", "electrical", "electrician", "switch", "socket", "outlet", "wire", "wiring", "burn", "burnt", "spark", "fan", "light", "bulb", "led", "mcb", "breaker", "fuse", "short", "plug", "dimmer"),
                         List.of("Burnt or sparking wall socket", "Loose modular switchboard", "Ceiling fan wobbling or capacitor failure", "Frequent MCB tripping"),
                         List.of("Voltage & earthing safety check", "Switchboard & wiring terminal tightening", "30-day Revora service guarantee")
@@ -129,7 +129,7 @@ public class ServiceCatalogService {
                         599,
                         "60 - 90 mins",
                         "/services/ac-care",
-                        baseUrl + "/#services",
+                        baseUrl + "/services?group=FIX&category=AC",
                         List.of("ac", "ac service", "air conditioner", "air conditioning", "aircon", "split ac", "window ac", "cooling", "thermostat", "condenser", "coil", "vent", "ac drip", "ac leak", "ice", "frost"),
                         List.of("Water dripping from indoor AC unit", "Weak airflow or dusty evaporator coils", "Musty smell from AC vents", "Frost build-up on copper pipes"),
                         List.of("Waterproof jacket power-jet wash", "Drain pipe pressure clearing", "Cooling & airflow pressure test", "Anti-bacterial filter rinse")
@@ -144,7 +144,7 @@ public class ServiceCatalogService {
                         299,
                         "45 - 90 mins",
                         "/services/carpentry",
-                        baseUrl + "/#services",
+                        baseUrl + "/services?group=FIX&category=CARPENTRY",
                         List.of("wood", "wooden", "door", "hinge", "cabinet", "cupboard", "wardrobe", "drawer", "lock", "handle", "latch", "shelf", "curtain", "carpenter", "crack", "furniture", "knob"),
                         List.of("Broken or loose kitchen cabinet hinge", "Door not latching or scraping floor", "Broken drawer channel or handle", "Loose curtain rod bracket"),
                         List.of("Precision hinge/channel alignment", "Hardware tightening & lubrication", "Dust-free cleanup after drilling")
@@ -159,7 +159,7 @@ public class ServiceCatalogService {
                         349,
                         "60 - 90 mins",
                         "/services/home-appliances",
-                        baseUrl + "/#services",
+                        baseUrl + "/services?group=FIX&category=APPLIANCES",
                         List.of("appliance", "washing machine", "washer", "fridge", "refrigerator", "geyser", "water heater", "ro", "purifier", "microwave", "chimney", "hob", "stove", "dishwasher", "tv"),
                         List.of("Washing machine error code or drain issue", "Geyser not heating or tripping", "Kitchen chimney heavy grease/suction drop", "RO purifier leaking or slow flow"),
                         List.of("Multi-point appliance diagnostic", "Genuine spare parts estimate before fix", "Post-repair load & safety test")
@@ -174,7 +174,7 @@ public class ServiceCatalogService {
                         499,
                         "60 - 90 mins",
                         "/services/bathroom-care",
-                        baseUrl + "/#services",
+                        baseUrl + "/services?group=CLEAN",
                         List.of("bathroom", "stain", "stains", "hard water", "scale", "scaling", "limescale", "grout", "tile", "tiles", "shower", "glass", "soap scum", "yellow", "toilet stain", "rust", "washroom"),
                         List.of("White hard-water limescale on shower glass & taps", "Darkened or stained bathroom tile grout", "Rust or yellow rings in basin/commode", "Soap scum build-up on tiles"),
                         List.of("Non-acidic chrome-safe descaling", "Shower glass & mirror polishing", "Steam/scrub tile grout sanitization")
@@ -189,7 +189,7 @@ public class ServiceCatalogService {
                         999,
                         "2 - 4 hours",
                         "/services/deep-cleaning",
-                        baseUrl + "/#services",
+                        baseUrl + "/services?group=CLEAN",
                         List.of("clean", "cleaning", "stain", "grease", "oil", "kitchen", "sofa", "couch", "mattress", "carpet", "wall stain", "dirty", "dust", "grime", "spot", "spilled"),
                         List.of("Heavy oil/grease on kitchen backsplash or cabinets", "Coffee/food stain on fabric sofa or mattress", "Wall or floor discoloration & grime", "Post-renovation dust accumulation"),
                         List.of("Eco-safe stain extraction", "HEPA vacuuming & sanitization", "Kitchen cabinet & backsplash degreasing")
@@ -204,7 +204,7 @@ public class ServiceCatalogService {
                         699,
                         "60 mins",
                         "/services/revora-shield",
-                        baseUrl + "/#services",
+                        baseUrl + "/care-plans/shield",
                         List.of("mold", "mould", "damp", "dampness", "seepage", "peeling", "paint", "ceiling", "moisture", "crack", "wall", "mildew", "fungus", "bubbling", "water damage"),
                         List.of("Damp patch or bubbling paint on wall/ceiling", "Black mold or mildew near bathroom/window", "Early seepage signs around window frames", "Preventive inspection for newly moved-in flat"),
                         List.of("Moisture & seepage source assessment", "Fixture & sealant vulnerability report", "Prioritized fix plan with Revora credits")
@@ -219,7 +219,7 @@ public class ServiceCatalogService {
                         449,
                         "45 - 75 mins",
                         "/services/tech-care",
-                        baseUrl + "/#services",
+                        baseUrl + "/care-plans/tech-care",
                         List.of("wifi", "wi-fi", "router", "modem", "internet", "cable", "ethernet", "camera", "cctv", "smart lock", "smart", "laptop", "pc", "printer", "network", "hdmi", "tech"),
                         List.of("Messy TV/router cables or blinking red router light", "Smart doorbell or CCTV camera offline", "Printer or home mesh Wi-Fi setup issue"),
                         List.of("Network signal & speed mapping", "Clean cable management", "Smart device pairing & security check")
@@ -234,7 +234,7 @@ public class ServiceCatalogService {
                         699,
                         "60 mins",
                         "/services/aqua-care",
-                        baseUrl + "/#services",
+                        baseUrl + "/care-plans/aqua-care",
                         List.of("aquarium", "fish", "tank", "algae", "cloudy water", "filter", "pump", "aquascape", "coral", "fish tank"),
                         List.of("Green algae coating aquarium glass", "Cloudy fish tank water or noisy filter", "Routine bi-weekly tank conditioning"),
                         List.of("Water pH & ammonia check", "Algae scrub & gravel vacuuming", "Safe dechlorinated water top-up")
@@ -245,11 +245,11 @@ public class ServiceCatalogService {
                         "Revora Trust (Vacant Home Care)",
                         "CARE",
                         "NRI & absentee landlord monthly inspections & live video walkthroughs",
-                        "Dedicated property oversight for vacant apartments and villas in Hyderabad, featuring monthly leak/mold checks, airing out, and private live video walkthroughs.",
+                        "Dedicated property oversight for vacant apartments and villas, featuring monthly leak/mold checks, airing out, and private live video walkthroughs.",
                         1499,
                         "Monthly Plan",
                         "/services/revora-trust",
-                        baseUrl + "/#services",
+                        baseUrl + "/revora-trust",
                         List.of("vacant", "empty", "nri", "landlord", "property", "apartment", "balcony", "pigeon", "inspection", "oversight"),
                         List.of("Vacant apartment maintenance & leak monitoring", "Balcony dust/pigeon check while away", "Monthly live video walkthrough for owners"),
                         List.of("Monthly visual leak, mold & lock audit", "Live 1-on-1 video walkthrough", "Digital Home Passport condition log")
@@ -260,11 +260,11 @@ public class ServiceCatalogService {
                         "Pet Care & At-Home Grooming",
                         "CARE",
                         "Dog bath, dog hair cutting, nail trim, coat brushing & cat grooming",
-                        "At-home hygienic pet grooming in Western Hyderabad for dogs and cats: bathing, blow-dry brushing, hygiene trim, hair cutting, and paw/nail care (non-veterinary, no sedation).",
+                        "At-home hygienic pet grooming for dogs and cats: bathing, blow-dry brushing, hygiene trim, hair cutting, and paw/nail care.",
                         1199,
                         "60 - 90 mins",
                         "/services/pet-care",
-                        baseUrl + "/#services",
+                        baseUrl + "/care-plans/pet-care",
                         List.of("pet", "dog", "puppy", "cat", "kitten", "grooming", "haircut", "hair cutting", "hair trim", "dog bath", "dog grooming", "fur", "paw", "nail trim", "shedding", "animal"),
                         List.of("Dog bath + hair cutting at home", "Matted fur brushing & hygiene trim", "Cat grooming inquiry", "Dog nail & paw pad care"),
                         List.of("Breed-appropriate gentle bath & blow-dry", "Hair cutting & hygiene trim", "Ear wipe & paw/nail care")
@@ -279,10 +279,25 @@ public class ServiceCatalogService {
                         799,
                         "60 - 90 mins",
                         "/services/senior-safety",
-                        baseUrl + "/#services",
+                        baseUrl + "/care-plans/senior-safety",
                         List.of("senior", "elderly", "grab bar", "handrail", "anti-slip", "slippery", "fall safety", "ramp", "retrofit", "wheelchair"),
                         List.of("Slippery bathroom floor for elders", "Grab-bar installation near shower/commode", "Loose staircase handrail"),
                         List.of("Room-by-room fall hazard audit", "Concealed-mount stainless grab-bar fitting", "Anti-slip step & tile treatment")
+                ),
+                new ServiceItem(
+                        "srv-child-safety",
+                        "child-safety",
+                        "Child Safety & Home Proofing",
+                        "CARE",
+                        "Window safety locks, balcony nets, corner guards & socket covers",
+                        "Child-proofing installations including balcony safety latches, cabinet child locks, soft corner cushions, and tamper-resistant electrical socket covers.",
+                        699,
+                        "60 - 90 mins",
+                        "/services/child-safety",
+                        baseUrl + "/care-plans/child-safety",
+                        List.of("child safety", "baby proofing", "child proof", "window lock", "balcony net", "corner guard", "socket cover", "toddler"),
+                        List.of("Unsecured balcony/window latches", "Sharp furniture corners & open sockets"),
+                        List.of("Child hazard room walkthrough", "Window/cabinet lock & corner guard fitting")
                 ),
                 new ServiceItem(
                         "srv-home-passport",
@@ -294,7 +309,7 @@ public class ServiceCatalogService {
                         999,
                         "90 mins",
                         "/services/home-passport",
-                        baseUrl + "/#services",
+                        baseUrl + "/home-passport",
                         List.of("home passport", "documentation", "appliance record", "home audit", "inventory", "warranty log"),
                         List.of("New apartment handover documentation", "Organizing appliance models & service history"),
                         List.of("Complete fixture & appliance catalog", "Shutoff valve & MCB circuit labeling", "Preventive maintenance calendar")
@@ -309,10 +324,10 @@ public class ServiceCatalogService {
                         549,
                         "Monthly Plan",
                         "/services/home-care-plans",
-                        baseUrl + "/#services",
+                        baseUrl + "/home-care",
                         List.of("home care", "home care lite", "home care plus", "monthly plan", "maintenance plan", "subscription"),
                         List.of("Multiple small fixes every month", "Ongoing apartment upkeep without repeated bookings"),
-                        List.of("1–2 scheduled 60-min visits/month", "Covers minor plumbing, electrical & hardware tweaks", "Priority Hyderabad care coordinator")
+                        List.of("1–2 scheduled 60-min visits/month", "Covers minor plumbing, electrical & hardware tweaks", "Priority care coordinator")
                 )
         );
     }

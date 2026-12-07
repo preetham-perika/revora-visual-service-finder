@@ -48,7 +48,7 @@ class RevoraLensControllerTest {
         mockMvc.perform(get("/api/v1/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.catalogSize").value(15));
+                .andExpect(jsonPath("$.catalogSize").value(16));
 
         mockMvc.perform(get("/api/v1/services"))
                 .andExpect(status().isOk())

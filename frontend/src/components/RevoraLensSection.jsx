@@ -105,7 +105,6 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
   // Google Lens auto-redirect countdown state (only for MATCHED non-dangerous results)
   const [countdown, setCountdown] = useState(null);
   const [redirectPaused, setRedirectPaused] = useState(false);
-  const [redirectMode, setRedirectMode] = useState('internal'); // 'internal' | 'external'
 
   // Follow-up assistant state
   const [chatOpen, setChatOpen] = useState(false);
@@ -129,17 +128,17 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     }
     const timer = setTimeout(() => setCountdown((c) => (c !== null ? c - 1 : null)), 1000);
     return () => clearTimeout(timer);
-  }, [analysis, countdown, redirectPaused, redirectMode]);
+  }, [analysis, countdown, redirectPaused]);
 
   const executeRedirect = (result) => {
     if (!result?.matchedService) return;
     if (onRedirectTriggered) {
       onRedirectTriggered(result);
     }
-    if (redirectMode === 'external' && result.redirectTarget?.externalUrl) {
-      window.open(result.redirectTarget.externalUrl, '_blank', 'noopener,noreferrer');
+    if (result.redirectTarget?.mode === 'external' && result.redirectTarget?.externalUrl) {
       setRedirectPaused(true);
       setCountdown(null);
+      window.location.assign(result.redirectTarget.externalUrl);
       return;
     }
     const fallbackPath = result.analysisId
@@ -604,7 +603,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[#064c45] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#053a35] cursor-pointer"
                         >
                           <span>Go to Service</span>
-                          {redirectMode === 'external' ? (
+                          {analysis.redirectTarget?.mode === 'external' && analysis.redirectTarget?.externalUrl ? (
                             <ExternalLink className="h-3.5 w-3.5" />
                           ) : (
                             <ArrowRight className="h-3.5 w-3.5" />

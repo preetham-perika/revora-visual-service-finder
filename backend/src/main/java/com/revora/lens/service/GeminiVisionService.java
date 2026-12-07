@@ -111,15 +111,21 @@ public class GeminiVisionService {
                 Classify the image into EXACTLY ONE of these status values:
                 1. "UNRELATED_IMAGE" — Photos showing ONLY selfies, human portraits, food, vehicles, outdoor scenery, memes, documents, or anything NOT covered by THE REVORA catalog. IMPORTANT:
                    - If a person's hand, face, or technician is visible merely holding, pointing at, or working on a real home fixture/pipe/sink, ignore the person and classify the underlying home service (e.g., "plumbing").
-                   - Domestic pets (dogs, cats) needing grooming/bath/haircut (e.g., grooming table, brushing, coat trim) belong to "pet-care", and fish tanks/aquariums belong to "aqua-care" — do NOT mark those as UNRELATED_IMAGE.
+                   - Domestic pets (dogs, cats) shown in any household, grooming, bath, coat, or care setting belong to "pet-care", and fish tanks/aquariums or RO water purifiers belong to "aqua-care" — always match those to "pet-care" or "aqua-care" (never UNRELATED_IMAGE or UNSUPPORTED_SERVICE).
                 2. "BLURRY_IMAGE" — Too blurry, dark, overexposed, obstructed, or low-resolution to reliably tell what the object or issue is.
                 3. "MULTIPLE_ISSUES" — Two or more genuinely SEPARATE, unrelated trade problems in the same photo (e.g., a broken electrical switchboard AND a cracked wooden door). Do NOT use MULTIPLE_ISSUES when two symptoms share one root cause (e.g., a leaking sink pipe causing dampness underneath, or a dripping tap with hard-water scale); in those cause-and-effect cases, use MATCHED for the primary root-cause service and place the secondary service in alternativeSlugs.
-                4. "UNSUPPORTED_SERVICE" — Clearly shows a real issue/repair/care need, but REVORA does NOT offer that service (e.g., veterinary/medical pet checkups with stethoscope, pest control, car/bike repair, exterior roofing, major civil/masonry reconstruction, HVAC duct fabrication, landscaping).
+                4. "UNSUPPORTED_SERVICE" — Clearly shows a real repair/maintenance need that REVORA does NOT offer (e.g., car/bike mechanical repair, exterior roofing, major civil/masonry reconstruction, outdoor tree surgery/landscaping).
                 5. "DANGEROUS_ISSUE" — Potentially hazardous situation requiring urgent professional attention. Set dangerous=true.
                    - For immediate life-safety emergencies (active fire, smoke, heavy sparking, gas leak, structural collapse), set serviceSlug=null and put immediate evacuation/shut-off guidance in recommendedAction.
                    - For localized urgent trade faults without active fire (e.g., charred/melted wall socket, water dripping onto a switchboard), set serviceSlug to the matching REVORA trade ("electrical" or "plumbing").
                 6. "LOW_CONFIDENCE" — Looks home-related, but ambiguous or partial view where confidence is below 0.65. Provide 2-3 short, helpful clarifyingQuestions so the user can narrow it down.
-                7. "MATCHED" — Clear single household problem (or single root-cause issue) matching one slug from THE REVORA catalog with confidence >= 0.65.
+                7. "MATCHED" — Clear single household problem (or single root-cause issue) matching one slug from THE REVORA catalog with confidence >= 0.65. Disambiguation rules:
+                   - Cockroaches, termites, ants, rodents, mosquitoes, bedbugs, or home pest control/sanitization -> "revora-shield".
+                   - RO/UV water purifiers, drinking water filtration systems, water tank cleaning, or aquariums -> "aqua-care" (NOT "home-appliances").
+                   - Washing machines, refrigerators, microwaves, kitchen chimneys, dishwashers, or geysers -> "home-appliances".
+                   - Wi-Fi routers, mesh hubs, CCTV cameras, smart switches, or smart locks -> "tech-care".
+                   - Childproofing outlet covers, safety gates, cabinet/corner guards -> "child-safety".
+                   - Bathroom grab bars, anti-slip strips/ramps, or elderly fall-prevention setups -> "senior-safety".
 
                 Respond ONLY with a valid JSON object matching this exact schema:
                 {
@@ -167,7 +173,7 @@ public class GeminiVisionService {
                 1. "UNRELATED_INPUT" — Greeting, food order, weather, jokes, or anything NOT related to home maintenance, cleaning, appliances, or property care.
                 2. "LOW_CONFIDENCE" — Too short/vague/mumbled to tell what the issue is (e.g., "fix it", "problem"). Provide 2-3 clarifyingQuestions.
                 3. "MULTIPLE_ISSUES" — Two or more genuinely separate, unrelated trade requests in one note (e.g., "fix leaking tap and broken door lock"). Put each in detectedIssues.
-                4. "UNSUPPORTED_SERVICE" — Real repair/service need that REVORA does NOT offer (e.g., car repair, pest control, exterior roofing, civil masonry).
+                4. "UNSUPPORTED_SERVICE" — Real repair/service need that REVORA does NOT offer (e.g., car repair, exterior roofing, civil masonry).
                 5. "DANGEROUS_ISSUE" — Fire, smoke, gas leak, sparking/exposed live electrical wires. Set dangerous=true (serviceSlug=null for fire/gas emergencies, or matching trade for localized urgent fault).
                 6. "MATCHED" — Clear home issue matching one slug from THE REVORA catalog with confidence >= 0.65.
 
