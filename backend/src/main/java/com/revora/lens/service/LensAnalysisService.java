@@ -28,6 +28,8 @@ public class LensAnalysisService {
 
     public static final String MSG_UNRELATED =
             "This image doesn't appear to show a home maintenance or care-related issue. Please upload a relevant image.";
+    public static final String MSG_ILLUSTRATION =
+            "This looks like an illustration or graphic rather than a real photo. Please upload a real photo of the issue for accurate diagnosis, or choose a depicted service below.";
     public static final String MSG_UNRELATED_INPUT =
             "This doesn't appear to be a home maintenance or care-related request. Please describe a home issue or upload a photo.";
     public static final String MSG_BLURRY =
@@ -273,6 +275,15 @@ public class LensAnalysisService {
             alternatives = buildAlternatives(vision.alternativeSlugs(), primaryMatch.slug(), normalizedConfidence, 2);
         } else if (resolvedStatus == AnalysisStatus.MULTIPLE_ISSUES) {
             alternatives = buildAlternatives(vision.alternativeSlugs(), null, normalizedConfidence, 3);
+        } else if (resolvedStatus == AnalysisStatus.ILLUSTRATION_IMAGE) {
+            List<String> depictedSlugs = new ArrayList<>();
+            if (vision.serviceSlug() != null && !vision.serviceSlug().isBlank()) {
+                depictedSlugs.add(vision.serviceSlug());
+            }
+            if (vision.alternativeSlugs() != null) {
+                depictedSlugs.addAll(vision.alternativeSlugs());
+            }
+            alternatives = buildAlternatives(depictedSlugs, null, normalizedConfidence, 2);
         }
 
         RedirectTarget redirectTarget = buildRedirectTarget(resolvedStatus, dangerous, primaryMatch, analysisId);
@@ -356,6 +367,7 @@ public class LensAnalysisService {
     private String customerMessageFor(AnalysisStatus status, boolean isTextQuery) {
         return switch (status) {
             case UNRELATED_IMAGE -> MSG_UNRELATED;
+            case ILLUSTRATION_IMAGE -> MSG_ILLUSTRATION;
             case UNRELATED_INPUT -> MSG_UNRELATED_INPUT;
             case BLURRY_IMAGE -> MSG_BLURRY;
             case MULTIPLE_ISSUES -> isTextQuery ? MSG_MULTIPLE_TEXT : MSG_MULTIPLE;

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 public enum AnalysisStatus {
     MATCHED,
     UNRELATED_IMAGE,
+    ILLUSTRATION_IMAGE,
     UNRELATED_INPUT,
     BLURRY_IMAGE,
     MULTIPLE_ISSUES,

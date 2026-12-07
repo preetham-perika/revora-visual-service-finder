@@ -148,6 +148,26 @@ class RevoraLensWireMockIntegrationTest {
                 .andExpect(jsonPath("$.customerMessage").value(LensAnalysisService.MSG_UNRELATED))
                 .andExpect(jsonPath("$.matchedService").doesNotExist());
 
+        // 1b. Illustration image depicting a service -> warning + manual option, NO auto-redirect
+        stubGeminiResponse("""
+                {
+                  "status": "ILLUSTRATION_IMAGE",
+                  "serviceSlug": "plumbing",
+                  "alternativeSlugs": [],
+                  "detectedIssue": "Cartoon illustration of a leaking faucet",
+                  "visualSummary": "Digital vector graphic depicting a dripping tap.",
+                  "severity": "LOW",
+                  "confidence": 0.90,
+                  "dangerous": false
+                }
+                """);
+        mockMvc.perform(multipart("/api/v1/lens/analyze").file(samplePhoto("tap-cartoon.png")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ILLUSTRATION_IMAGE"))
+                .andExpect(jsonPath("$.customerMessage").value(LensAnalysisService.MSG_ILLUSTRATION))
+                .andExpect(jsonPath("$.redirectTarget").doesNotExist())
+                .andExpect(jsonPath("$.alternativeServices[0].slug").value("plumbing"));
+
         // 2. Blurry image
         stubGeminiResponse("""
                 {

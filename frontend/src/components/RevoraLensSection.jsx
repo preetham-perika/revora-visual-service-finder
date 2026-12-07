@@ -27,6 +27,7 @@ const SEVERITY_BADGE = {
 
 const STATUS_LABELS = {
   UNRELATED_IMAGE: 'Please Upload a Relevant Photo',
+  ILLUSTRATION_IMAGE: 'Illustration Detected — Real Photo Needed',
   UNRELATED_INPUT: 'Please Describe a Home Issue',
   BLURRY_IMAGE: 'Clearer Photo Needed',
   MULTIPLE_ISSUES: 'Multiple Issues Detected',
@@ -502,6 +503,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                     )}
 
                     {(analysis.status === 'UNRELATED_IMAGE' ||
+                      analysis.status === 'ILLUSTRATION_IMAGE' ||
                       analysis.status === 'UNRELATED_INPUT' ||
                       analysis.status === 'BLURRY_IMAGE' ||
                       analysis.status === 'MULTIPLE_ISSUES' ||
@@ -519,7 +521,8 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                             ))}
                           </ul>
                         )}
-                        {analysis.status === 'MULTIPLE_ISSUES' && analysis.alternativeServices?.length > 0 && (
+                        {(analysis.status === 'MULTIPLE_ISSUES' || analysis.status === 'ILLUSTRATION_IMAGE') &&
+                          analysis.alternativeServices?.length > 0 && (
                           <div className="space-y-1.5 pt-0.5">
                             <span className="block text-[11px] font-semibold text-amber-100/80">
                               Or choose the service you need:

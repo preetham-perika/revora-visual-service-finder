@@ -120,18 +120,19 @@ public class GeminiVisionService {
                    - For immediate life-safety emergencies (active fire, smoke, heavy sparking, gas leak, structural collapse), set serviceSlug=null and put immediate evacuation/shut-off guidance in recommendedAction.
                    - For localized urgent trade faults without active fire (e.g., charred/melted wall socket, water dripping onto a switchboard), set serviceSlug to the matching REVORA trade ("electrical" or "plumbing").
                 6. "LOW_CONFIDENCE" — Looks home-related, but ambiguous or partial view where confidence is below 0.65. Provide 2-3 short, helpful clarifyingQuestions so the user can narrow it down.
-                7. "MATCHED" — Clear single household problem (or single root-cause issue) matching one slug from THE REVORA catalog with confidence >= 0.65. Disambiguation rules:
+                7. "MATCHED" — Clear REAL-WORLD photograph of a single household problem (or single root-cause issue) matching one slug from THE REVORA catalog with confidence >= 0.65. Disambiguation rules:
                    - Cockroaches, termites, ants, rodents, mosquitoes, bedbugs, or home pest control/sanitization -> "revora-shield".
                    - RO/UV water purifiers, drinking water filtration systems, water tank cleaning, or aquariums -> "aqua-care" (NOT "home-appliances").
                    - Washing machines, refrigerators, microwaves, kitchen chimneys, dishwashers, or geysers -> "home-appliances".
                    - Wi-Fi routers, mesh hubs, CCTV cameras, smart switches, or smart locks -> "tech-care".
                    - Childproofing outlet covers, safety gates, cabinet/corner guards -> "child-safety".
                    - Bathroom grab bars, anti-slip strips/ramps, or elderly fall-prevention setups -> "senior-safety".
+                8. "ILLUSTRATION_IMAGE" — Clearly a drawing, cartoon, vector icon, clipart, sketch, diagram, or promotional illustration of a service/fixture rather than an actual camera photograph of a real home issue. Set status="ILLUSTRATION_IMAGE" (NEVER "MATCHED") and set serviceSlug (and up to 1 alternativeSlug) to the depicted REVORA catalog service slug(s) if applicable.
 
                 Respond ONLY with a valid JSON object matching this exact schema:
                 {
-                  "status": "MATCHED | UNRELATED_IMAGE | BLURRY_IMAGE | MULTIPLE_ISSUES | UNSUPPORTED_SERVICE | LOW_CONFIDENCE | DANGEROUS_ISSUE",
-                  "serviceSlug": "exact slug from catalog ONLY when status is MATCHED (or DANGEROUS_ISSUE if a REVORA trade applies), otherwise null",
+                  "status": "MATCHED | UNRELATED_IMAGE | ILLUSTRATION_IMAGE | BLURRY_IMAGE | MULTIPLE_ISSUES | UNSUPPORTED_SERVICE | LOW_CONFIDENCE | DANGEROUS_ISSUE",
+                  "serviceSlug": "exact slug from catalog when status is MATCHED, ILLUSTRATION_IMAGE, or localized DANGEROUS_ISSUE, otherwise null",
                   "alternativeSlugs": ["up to 2 other plausible slugs from catalog (or all matching slugs when status is MULTIPLE_ISSUES), empty list otherwise"],
                   "detectedIssue": "concise 5-12 word summary of what is visible",
                   "detectedIssues": ["list of individual issues ONLY when status is MULTIPLE_ISSUES, else empty list"],
