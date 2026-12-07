@@ -14,11 +14,12 @@ Complete architecture, API specification, edge-case response behavior, and integ
 │                        Frontend (React + Vite + Tailwind)                  │
 │                                                                            │
 │  RevoraLensSection                                                         │
-│   ├─ Upload a Photo / Take a Photo (WebRTC Camera Modal)                   │
+│   ├─ Upload a Photo / Take a Photo (6s WebRTC Camera Modal)                │
 │   ├─ Google Lens Scan Animation                                            │
-│   ├─ Dedicated Outcome Cards (Match, Blurry, Unrelated, Multiple,          │
-│   │  Unsupported, Low Confidence Q&A, Dangerous Alert, AI Failure)         │
-│   └─ 15s Auto-Redirect (ONLY on verified MATCHED & non-dangerous issues)   │
+│   ├─ Outcome Cards (Match, Illustration, Multiple Issues, Blurry,          │
+│   │  Unrelated, Unsupported, Low Confidence Q&A, Dangerous, AI Failure)    │
+│   ├─ Retry & Upload Another Photo Controls                                 │
+│   └─ 15s Auto-Redirect (to live https://www.therevora.in/... service URL)  │
 └───────────────────────────────────┬────────────────────────────────────────┘
                                     │ HTTP / Multipart / JSON (/api/v1/*)
                                     ▼
@@ -29,13 +30,14 @@ Complete architecture, API specification, edge-case response behavior, and integ
 │   ├─ POST /lens/analyze   -> LensAnalysisService -> GeminiVisionService    │
 │   ├─ POST /lens/text-match-> Voice / text matching with identical guardrails│
 │   ├─ POST /lens/chat      -> LensChatService                               │
-│   ├─ GET  /services/{slug}-> ServiceCatalogService (11 Revora Services)    │
+│   ├─ GET  /services       -> ServiceCatalogService (16 Revora Services)    │
+│   ├─ GET  /services/{slug}-> Single service lookup                         │
 │   └─ POST /bookings       -> BookingService                                │
 └───────────────────────────────────┬────────────────────────────────────────┘
                                     │ HTTPS (Base64 inline_data + JSON Schema)
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
-│               Google Gemini Vision API (gemini-2.0-flash)                  │
+│    Google Gemini Vision API (gemini-3.5-flash-lite + flash-lite failover)  │
 │  Strictly visual pixel analysis (no filename or default-service guessing)  │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -49,11 +51,12 @@ Every image uploaded to `POST /api/v1/lens/analyze` is evaluated strictly from v
 | Status (`AnalysisStatus`) | Trigger Condition | Auto-Redirect | Customer-Facing Message |
 | :--- | :--- | :---: | :--- |
 | `MATCHED` | Single clear home issue matching REVORA catalog (`confidence >= 0.65`) | Yes (15s) | `"We found the right REVORA service for your issue."` |
-| `UNRELATED_IMAGE` | Selfie, food, pet, vehicle, document, or non-home scene | No | `"This image doesn't appear to show a home maintenance or care-related issue. Please upload a relevant image."` |
+| `UNRELATED_IMAGE` | Selfie, food, vehicle, document, meme, or non-home scene | No | `"This image doesn't appear to show a home maintenance or care-related issue. Please upload a relevant image."` |
+| `ILLUSTRATION_IMAGE` | Drawing, cartoon, vector icon, or graphic depicting a service | No (manual buttons) | `"This looks like an illustration or graphic rather than a real photo. Please upload a real photo of the issue for accurate diagnosis, or choose a depicted service below."` |
 | `UNRELATED_INPUT` | Spoken/typed greeting, food order, weather, or non-home query | No | `"This doesn't appear to be a home maintenance or care-related request. Please describe a home issue or upload a photo."` |
 | `BLURRY_IMAGE` | Out-of-focus, dark, overexposed, or obstructed image | No | `"We couldn't clearly identify the issue. Please upload a clearer picture with adequate lighting."` |
-| `MULTIPLE_ISSUES` | 2+ distinct problems in one photo | No | `"We've detected multiple possible issues. Please upload a separate picture of each issue for better assistance."` |
-| `UNSUPPORTED_SERVICE` | Valid repair/issue outside REVORA's 11-service catalog | No | `"We've identified a possible issue, but REVORA does not currently provide this service."` |
+| `MULTIPLE_ISSUES` | 2+ distinct problems in one photo | No (manual buttons) | `"We've detected multiple possible issues. Please upload a separate picture of each issue for better assistance."` |
+| `UNSUPPORTED_SERVICE` | Valid repair/issue outside REVORA's 16-service catalog | No | `"We've identified a possible issue, but REVORA does not currently provide this service."` |
 | `LOW_CONFIDENCE` | Ambiguous image or `confidence < 0.65` | No | `"We need a little more information to identify the issue. Please answer the following questions."` |
 | `DANGEROUS_ISSUE` | Exposed live wires, gas leak, flooding near electricals, etc. | No | `"This issue may require urgent professional attention. Please avoid attempting repairs yourself."` |
 | `AI_FAILURE` (`503`) | `GEMINI_API_KEY` missing or Gemini API error/timeout | No | `"We're temporarily unable to analyse your image. Please try again or browse our services manually."` |
@@ -82,7 +85,7 @@ sequenceDiagram
         Lens-->>API: 200 OK (status=MATCHED | UNRELATED_IMAGE | BLURRY_IMAGE | MULTIPLE_ISSUES | UNSUPPORTED_SERVICE | LOW_CONFIDENCE | DANGEROUS_ISSUE)
         API-->>UI: ImageAnalysisResponse JSON
         alt status == MATCHED and !dangerous
-            UI->>User: 15s auto-redirect -> /services/{slug}?analysisId=...
+            UI->>User: 15s auto-redirect -> live therevora.in service URL (or internal fallback)
         else status == LOW_CONFIDENCE
             UI->>User: Opens inline assistant with clarifying questions
         else Other non-matched / dangerous status
@@ -110,6 +113,7 @@ sequenceDiagram
 | `revora-trust` | CARE | Revora Trust (Vacant Home Care) | ₹1,499 |
 | `pet-care` | CARE | Pet Care & At-Home Grooming | ₹1,199 |
 | `senior-safety` | CARE | Senior Safety & Home Retrofitting | ₹799 |
+| `child-safety` | CARE | Child Safety & Home Proofing | ₹699 |
 | `home-passport` | CARE | Home Passport (Home Asset Log) | ₹999 |
 | `home-care-plans` | CARE | Home Care Lite & Plus Plans | ₹549 |
 
@@ -119,15 +123,19 @@ sequenceDiagram
 
 ### Backend (Maven — Port 8080)
 ```bash
-cd /home/hruday/github/revora-visual-service-finder/backend
-export GEMINI_API_KEY="your-google-ai-studio-key"
+cd backend
+cp .env.example .env
+# Edit backend/.env and set your Google AI Studio key:
+# GEMINI_API_KEY=your-google-ai-studio-key
 mvn test
 mvn spring-boot:run
 ```
 
+> **Note:** `backend/.env` is git-ignored so keys are never committed. Without a valid `GEMINI_API_KEY` set in `backend/.env` (or exported in your shell), uploads return `"Service Notice"`.
+
 ### Frontend (Vite + npm — Port 5173)
 ```bash
-cd /home/hruday/github/revora-visual-service-finder/frontend
+cd frontend
 npm install
 npm run build
 npm run dev
