@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, RefreshCw, Upload, X } from 'lucide-react';
+import { AlertTriangle, Camera, RefreshCw, Upload, X } from 'lucide-react';
 
 export default function CameraModal({ open, onClose, onCapture }) {
   const videoRef = useRef(null);
@@ -20,6 +20,13 @@ export default function CameraModal({ open, onClose, onCapture }) {
     async function acquireStream() {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('LIVE_CAMERA_UNAVAILABLE');
+      }
+      if (navigator.mediaDevices.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const hasVideoInput = devices.some((d) => d.kind === 'videoinput');
+        if (!hasVideoInput) {
+          throw new Error('NO_CAMERA_DEVICE');
+        }
       }
       try {
         return await navigator.mediaDevices.getUserMedia({
@@ -50,18 +57,32 @@ export default function CameraModal({ open, onClose, onCapture }) {
               await video.play();
               if (active) setReady(true);
             } catch {
-              if (active) setError('Could not start camera preview. Use Device Camera / Choose Photo below.');
+              if (active) {
+                setError(
+                  'Unable to start live camera preview on this device. Please check your camera settings or upload a photo instead.'
+                );
+              }
             }
           };
         }
       } catch (err) {
         if (!active) return;
         if (err?.message === 'LIVE_CAMERA_UNAVAILABLE') {
-          setError('Live webcam preview requires HTTPS or localhost. Use "Open Device Camera / Photo" below.');
+          setError(
+            "The device or browser you're currently using does not support live camera access. Please check your browser/camera settings or upload a photo instead."
+          );
         } else if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
-          setError('Camera permission is blocked in your browser. Allow camera access or use "Open Device Camera / Photo" below.');
+          setError(
+            'Camera permission is currently blocked. Please allow camera access in your browser or device settings and click Retry, or upload a photo instead.'
+          );
+        } else if (err?.name === 'NotReadableError' || err?.name === 'TrackStartError') {
+          setError(
+            'Your camera is currently in use by another app or blocked by system privacy settings. Please check your camera settings and try again.'
+          );
         } else {
-          setError('No live webcam was detected. Use "Open Device Camera / Photo" below to capture or pick a photo.');
+          setError(
+            "The device you're currently using does not have an available camera. Please check your camera settings or upload a photo instead."
+          );
         }
       }
     }
@@ -138,7 +159,10 @@ export default function CameraModal({ open, onClose, onCapture }) {
 
           {error ? (
             <div className="px-6 text-center space-y-4">
-              <p className="text-sm text-emerald-100/90">{error}</p>
+              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-amber-400/20 text-amber-200">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <p className="text-sm leading-relaxed text-amber-100">{error}</p>
               <div className="flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
