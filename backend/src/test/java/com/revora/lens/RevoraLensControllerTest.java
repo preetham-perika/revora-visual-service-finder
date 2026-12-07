@@ -80,7 +80,7 @@ class RevoraLensControllerTest {
                 .andExpect(jsonPath("$.status").value("MATCHED"))
                 .andExpect(jsonPath("$.matchedService.slug").value("plumbing"))
                 .andExpect(jsonPath("$.redirectTarget.internalPath").isNotEmpty())
-                .andExpect(jsonPath("$.redirectTarget.autoRedirectSeconds").value(4));
+                .andExpect(jsonPath("$.redirectTarget.autoRedirectSeconds").value(15));
     }
 
     @Test

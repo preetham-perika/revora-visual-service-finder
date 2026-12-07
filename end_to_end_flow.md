@@ -18,7 +18,7 @@ Complete architecture, API specification, edge-case response behavior, and integ
 │   ├─ Google Lens Scan Animation                                            │
 │   ├─ Dedicated Outcome Cards (Match, Blurry, Unrelated, Multiple,          │
 │   │  Unsupported, Low Confidence Q&A, Dangerous Alert, AI Failure)         │
-│   └─ 4s Auto-Redirect (ONLY on verified MATCHED & non-dangerous issues)    │
+│   └─ 15s Auto-Redirect (ONLY on verified MATCHED & non-dangerous issues)   │
 └───────────────────────────────────┬────────────────────────────────────────┘
                                     │ HTTP / Multipart / JSON (/api/v1/*)
                                     ▼
@@ -48,7 +48,7 @@ Every image uploaded to `POST /api/v1/lens/analyze` is evaluated strictly from v
 
 | Status (`AnalysisStatus`) | Trigger Condition | Auto-Redirect | Customer-Facing Message |
 | :--- | :--- | :---: | :--- |
-| `MATCHED` | Single clear home issue matching REVORA catalog (`confidence >= 0.65`) | Yes (4s) | `"We found the right REVORA service for your issue."` |
+| `MATCHED` | Single clear home issue matching REVORA catalog (`confidence >= 0.65`) | Yes (15s) | `"We found the right REVORA service for your issue."` |
 | `UNRELATED_IMAGE` | Selfie, food, pet, vehicle, document, or non-home scene | No | `"This image doesn't appear to show a home maintenance or care-related issue. Please upload a relevant image."` |
 | `UNRELATED_INPUT` | Spoken/typed greeting, food order, weather, or non-home query | No | `"This doesn't appear to be a home maintenance or care-related request. Please describe a home issue or upload a photo."` |
 | `BLURRY_IMAGE` | Out-of-focus, dark, overexposed, or obstructed image | No | `"We couldn't clearly identify the issue. Please upload a clearer picture with adequate lighting."` |
@@ -82,7 +82,7 @@ sequenceDiagram
         Lens-->>API: 200 OK (status=MATCHED | UNRELATED_IMAGE | BLURRY_IMAGE | MULTIPLE_ISSUES | UNSUPPORTED_SERVICE | LOW_CONFIDENCE | DANGEROUS_ISSUE)
         API-->>UI: ImageAnalysisResponse JSON
         alt status == MATCHED and !dangerous
-            UI->>User: 4s auto-redirect -> /services/{slug}?analysisId=...
+            UI->>User: 15s auto-redirect -> /services/{slug}?analysisId=...
         else status == LOW_CONFIDENCE
             UI->>User: Opens inline assistant with clarifying questions
         else Other non-matched / dangerous status

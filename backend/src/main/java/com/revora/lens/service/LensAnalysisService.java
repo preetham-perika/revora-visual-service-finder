@@ -376,7 +376,7 @@ public class LensAnalysisService {
         String redirectMode = (properties.redirectMode() != null && !properties.redirectMode().isBlank())
                 ? properties.redirectMode()
                 : "internal";
-        int autoRedirectSeconds = properties.autoRedirectSeconds() > 0 ? properties.autoRedirectSeconds() : 4;
+        int autoRedirectSeconds = properties.autoRedirectSeconds() > 0 ? properties.autoRedirectSeconds() : 15;
         String internalPath = primaryMatch.redirectPath() + "?analysisId=" + analysisId;
         return new RedirectTarget(redirectMode, internalPath, primaryMatch.externalUrl(), autoRedirectSeconds);
     }

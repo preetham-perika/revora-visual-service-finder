@@ -115,7 +115,7 @@ class RevoraLensWireMockIntegrationTest {
                 .andExpect(jsonPath("$.status").value("MATCHED"))
                 .andExpect(jsonPath("$.confidence").value(0.92))
                 .andExpect(jsonPath("$.matchedService.slug").value("plumbing"))
-                .andExpect(jsonPath("$.redirectTarget.autoRedirectSeconds").value(4))
+                .andExpect(jsonPath("$.redirectTarget.autoRedirectSeconds").value(15))
                 .andReturn();
 
         wireMock.verify(1, postRequestedFor(urlPathEqualTo("/models/gemini-2.0-flash:generateContent")));
@@ -333,7 +333,7 @@ class RevoraLensWireMockIntegrationTest {
                 .andExpect(jsonPath("$.status").value("MATCHED"))
                 .andExpect(jsonPath("$.analysisMode").value("GEMINI_VOICE_TEXT"))
                 .andExpect(jsonPath("$.matchedService.slug").value("plumbing"))
-                .andExpect(jsonPath("$.redirectTarget.autoRedirectSeconds").value(4));
+                .andExpect(jsonPath("$.redirectTarget.autoRedirectSeconds").value(15));
 
         // 2. Unrelated voice speech -> UNRELATED_INPUT warning, no redirect
         stubGeminiResponse("""
