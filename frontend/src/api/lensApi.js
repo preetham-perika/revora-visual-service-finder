@@ -1,6 +1,6 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
-const ANALYSIS_TIMEOUT_MS = 10000;
+const ANALYSIS_TIMEOUT_MS = 15000;
 const HEALTH_TIMEOUT_MS = 4000;
 
 const TECHNICAL_TIMEOUT_MESSAGE =

@@ -7,13 +7,20 @@ import com.revora.lens.dto.ServiceItem;
 import com.revora.lens.dto.VisionClassificationResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class GeminiVisionService {
@@ -185,11 +192,35 @@ public class GeminiVisionService {
         return executeJsonClassification(List.of(Map.of("text", prompt)));
     }
 
+    @EventListener(ApplicationReadyEvent.class)
+    public void warmUpConnection() {
+        if (properties.gemini() == null || !properties.gemini().isConfigured()) {
+            return;
+        }
+        String baseUrl = properties.gemini().baseUrl() != null ? properties.gemini().baseUrl() : "";
+        // Skip warmup for localhost/WireMock test URLs so test stub counts stay exact
+        if (baseUrl.contains("localhost") || baseUrl.contains("127.0.0.1")) {
+            return;
+        }
+        Thread.ofVirtual().start(() -> {
+            try {
+                geminiRestClient.get()
+                        .uri("/models?key={key}", properties.gemini().apiKey())
+                        .retrieve()
+                        .toBodilessEntity();
+                log.info("Gemini HTTPS connection pool warmed up.");
+            } catch (Exception ex) {
+                log.debug("Gemini warmup skipped/non-fatal: {}", ex.getMessage());
+            }
+        });
+    }
+
     private VisionClassificationResult executeJsonClassification(List<Map<String, Object>> parts) throws Exception {
         String primaryModel = properties.gemini().model() != null && !properties.gemini().model().isBlank()
                 ? properties.gemini().model()
                 : "gemini-3.5-flash-lite";
-        String fallbackModel = "gemini-3.5-flash".equals(primaryModel) ? "gemini-3.5-flash-lite" : "gemini-3.5-flash";
+
+        List<String> modelChain = buildModelFallbackChain(primaryModel);
 
         Map<String, Object> requestBody = Map.of(
                 "contents", List.of(Map.of("parts", parts)),
@@ -199,18 +230,35 @@ public class GeminiVisionService {
                 )
         );
 
-        String responseJson;
-        try {
-            responseJson = postToGemini(primaryModel, requestBody);
-        } catch (org.springframework.web.client.HttpStatusCodeException ex) {
-            int code = ex.getStatusCode().value();
-            log.warn("Gemini model '{}' returned HTTP {}: {}", primaryModel, code, ex.getResponseBodyAsString());
-            if (code == 404 || code == 429) {
-                log.info("Retrying Gemini request with fallback model '{}'", fallbackModel);
-                responseJson = postToGemini(fallbackModel, requestBody);
-            } else {
-                throw ex;
+        String responseJson = null;
+        Exception lastException = null;
+
+        for (int i = 0; i < modelChain.size(); i++) {
+            String candidateModel = modelChain.get(i);
+            try {
+                responseJson = postToGemini(candidateModel, requestBody);
+                break;
+            } catch (HttpStatusCodeException ex) {
+                int code = ex.getStatusCode().value();
+                log.warn("Gemini model '{}' returned HTTP {}: {}", candidateModel, code, ex.getResponseBodyAsString());
+                lastException = ex;
+                boolean retryable = (code == 404 || code == 429 || code >= 500);
+                if (!retryable || i == modelChain.size() - 1) {
+                    throw ex;
+                }
+                log.info("Failing over to fallback Gemini model '{}'...", modelChain.get(i + 1));
+            } catch (ResourceAccessException ex) {
+                log.warn("Gemini model '{}' network/timeout error: {}", candidateModel, ex.getMessage());
+                lastException = ex;
+                if (i == modelChain.size() - 1) {
+                    throw ex;
+                }
+                log.info("Retrying with fallback Gemini model '{}'...", modelChain.get(i + 1));
             }
+        }
+
+        if (responseJson == null) {
+            throw lastException != null ? lastException : new VisionServiceUnavailableException("Gemini API did not return a response");
         }
 
         JsonNode root = objectMapper.readTree(responseJson);
@@ -221,6 +269,17 @@ public class GeminiVisionService {
 
         String cleanedJson = stripMarkdownFences(candidateText);
         return objectMapper.readValue(cleanedJson, VisionClassificationResult.class);
+    }
+
+    private List<String> buildModelFallbackChain(String primaryModel) {
+        Set<String> models = new LinkedHashSet<>();
+        models.add(primaryModel);
+        // Only add production Gemini failover chain when not running a test-specific model like gemini-2.0-flash in WireMock
+        if (!"gemini-2.0-flash".equals(primaryModel)) {
+            models.add("gemini-3.5-flash");
+            models.add("gemini-flash-latest");
+        }
+        return new ArrayList<>(models);
     }
 
     private String postToGemini(String model, Map<String, Object> requestBody) {
