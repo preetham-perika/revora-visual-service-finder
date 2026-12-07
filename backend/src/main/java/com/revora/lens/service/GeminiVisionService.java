@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 
 @Service
 public class GeminiVisionService {
@@ -131,7 +132,7 @@ public class GeminiVisionService {
                 {
                   "status": "MATCHED | UNRELATED_IMAGE | BLURRY_IMAGE | MULTIPLE_ISSUES | UNSUPPORTED_SERVICE | LOW_CONFIDENCE | DANGEROUS_ISSUE",
                   "serviceSlug": "exact slug from catalog ONLY when status is MATCHED (or DANGEROUS_ISSUE if a REVORA trade applies), otherwise null",
-                  "alternativeSlugs": ["up to 2 other plausible slugs from catalog, empty list if not MATCHED"],
+                  "alternativeSlugs": ["up to 2 other plausible slugs from catalog (or all matching slugs when status is MULTIPLE_ISSUES), empty list otherwise"],
                   "detectedIssue": "concise 5-12 word summary of what is visible",
                   "detectedIssues": ["list of individual issues ONLY when status is MULTIPLE_ISSUES, else empty list"],
                   "visualSummary": "1-2 factual sentences describing what is visually observed in the photo",
@@ -253,7 +254,7 @@ public class GeminiVisionService {
                     throw ex;
                 }
                 log.info("Failing over to fallback Gemini model '{}'...", modelChain.get(i + 1));
-            } catch (ResourceAccessException ex) {
+            } catch (ResourceAccessException | CancellationException ex) {
                 log.warn("Gemini model '{}' network/timeout error: {}", candidateModel, ex.getMessage());
                 lastException = ex;
                 if (i == modelChain.size() - 1) {
@@ -282,8 +283,8 @@ public class GeminiVisionService {
         models.add(primaryModel);
         // Only add production Gemini failover chain when not running a test-specific model like gemini-2.0-flash in WireMock
         if (!"gemini-2.0-flash".equals(primaryModel)) {
-            models.add("gemini-3.5-flash");
-            models.add("gemini-flash-latest");
+            models.add("gemini-3.1-flash-lite");
+            models.add("gemini-flash-lite-latest");
         }
         return new ArrayList<>(models);
     }

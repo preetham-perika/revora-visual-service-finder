@@ -268,9 +268,12 @@ public class LensAnalysisService {
                 .map(s -> toServiceMatch(s, normalizedConfidence, vision.matchReason()))
                 .orElse(null);
 
-        List<ServiceMatch> alternatives = (resolvedStatus == AnalysisStatus.MATCHED && primaryMatch != null)
-                ? buildAlternatives(vision.alternativeSlugs(), primaryMatch.slug(), normalizedConfidence)
-                : List.of();
+        List<ServiceMatch> alternatives = List.of();
+        if (resolvedStatus == AnalysisStatus.MATCHED && primaryMatch != null) {
+            alternatives = buildAlternatives(vision.alternativeSlugs(), primaryMatch.slug(), normalizedConfidence, 2);
+        } else if (resolvedStatus == AnalysisStatus.MULTIPLE_ISSUES) {
+            alternatives = buildAlternatives(vision.alternativeSlugs(), null, normalizedConfidence, 3);
+        }
 
         RedirectTarget redirectTarget = buildRedirectTarget(resolvedStatus, dangerous, primaryMatch, analysisId);
 
@@ -419,14 +422,19 @@ public class LensAnalysisService {
         return "application/octet-stream";
     }
 
-    private List<ServiceMatch> buildAlternatives(List<String> alternativeSlugs, String primarySlug, double primaryConfidence) {
+    private List<ServiceMatch> buildAlternatives(
+            List<String> alternativeSlugs,
+            String primarySlug,
+            double primaryConfidence,
+            int maxMatches
+    ) {
         List<ServiceMatch> matches = new ArrayList<>();
         if (alternativeSlugs != null) {
             double scoreOffset = 0.18;
             for (String slug : alternativeSlugs) {
                 if (slug == null || slug.equalsIgnoreCase(primarySlug)) continue;
                 Optional<ServiceItem> found = catalogService.findBySlug(slug);
-                if (found.isPresent() && matches.size() < 2) {
+                if (found.isPresent() && matches.size() < maxMatches) {
                     double altScore = Math.max(0.25, Math.min(0.85, primaryConfidence - scoreOffset));
                     matches.add(toServiceMatch(
                             found.get(),

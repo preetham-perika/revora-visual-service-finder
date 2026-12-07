@@ -8,6 +8,7 @@ import {
   ExternalLink,
   HelpCircle,
   MessageSquare,
+  RefreshCw,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -149,6 +150,19 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     });
   };
 
+  const openAlternativeService = (alt) => {
+    if (!alt?.slug) return;
+    setRedirectPaused(true);
+    setCountdown(null);
+    if (alt.externalUrl && analysis?.redirectTarget?.mode !== 'internal') {
+      window.location.assign(alt.externalUrl);
+      return;
+    }
+    navigate(`/services/${alt.slug}?analysisId=${analysis?.analysisId || ''}`, {
+      state: { analysis, previewUrl },
+    });
+  };
+
   const applyAnalysisOutcome = (result) => {
     if (result?.backendDown) {
       setBackendOnline(false);
@@ -207,6 +221,43 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
     const file = e.dataTransfer?.files?.[0];
     if (file) handleFileChosen(file);
   };
+
+  const handleRetryPhoto = () => {
+    if (selectedFile && !analyzing) {
+      handleFileChosen(selectedFile);
+    }
+  };
+
+  const renderPhotoActionButtons = (showBrowse = false) => (
+    <div className="flex flex-wrap items-center gap-2 pt-1">
+      <button
+        type="button"
+        onClick={() => fileInputRef.current?.click()}
+        className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#064c45] hover:bg-emerald-50 cursor-pointer"
+      >
+        Upload Another Photo
+      </button>
+      {selectedFile && (
+        <button
+          type="button"
+          onClick={handleRetryPhoto}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          <span>Retry</span>
+        </button>
+      )}
+      {showBrowse && (
+        <button
+          type="button"
+          onClick={openLiveServices}
+          className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
+        >
+          Browse Services
+        </button>
+      )}
+    </div>
+  );
 
   const handleReset = () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -412,8 +463,9 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                 </div>
 
                 {error && (
-                  <div className="rounded-xl border border-rose-300/40 bg-rose-500/20 p-3 text-sm text-rose-100">
-                    {error}
+                  <div className="rounded-xl border border-rose-300/40 bg-rose-500/20 p-3 space-y-2.5 text-sm text-rose-100">
+                    <p>{error}</p>
+                    {renderPhotoActionButtons(true)}
                   </div>
                 )}
 
@@ -445,6 +497,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                             <ArrowRight className="h-3.5 w-3.5" />
                           </button>
                         )}
+                        {renderPhotoActionButtons(false)}
                       </div>
                     )}
 
@@ -466,24 +519,27 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                             ))}
                           </ul>
                         )}
-                        <div className="flex flex-wrap gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#064c45] hover:bg-emerald-50 cursor-pointer"
-                          >
-                            Upload Another Photo
-                          </button>
-                          {analysis.status === 'UNSUPPORTED_SERVICE' && (
-                            <button
-                              type="button"
-                              onClick={openLiveServices}
-                              className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
-                            >
-                              Browse Services
-                            </button>
-                          )}
-                        </div>
+                        {analysis.status === 'MULTIPLE_ISSUES' && analysis.alternativeServices?.length > 0 && (
+                          <div className="space-y-1.5 pt-0.5">
+                            <span className="block text-[11px] font-semibold text-amber-100/80">
+                              Or choose the service you need:
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {analysis.alternativeServices.map((alt) => (
+                                <button
+                                  key={alt.slug}
+                                  type="button"
+                                  onClick={() => openAlternativeService(alt)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200/40 bg-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/25 cursor-pointer"
+                                >
+                                  <span>{alt.name}</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {renderPhotoActionButtons(analysis.status === 'UNSUPPORTED_SERVICE')}
                       </div>
                     )}
 
@@ -501,6 +557,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                             ))}
                           </ul>
                         )}
+                        {renderPhotoActionButtons(false)}
                       </div>
                     )}
 
@@ -511,22 +568,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                           <span>{STATUS_LABELS.AI_FAILURE}</span>
                         </div>
                         <p className="text-sm font-medium text-white">{analysis.customerMessage}</p>
-                        <div className="flex flex-wrap gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => selectedFile && handleFileChosen(selectedFile)}
-                            className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#064c45] hover:bg-emerald-50 cursor-pointer"
-                          >
-                            Try Again
-                          </button>
-                          <button
-                            type="button"
-                            onClick={openLiveServices}
-                            className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
-                          >
-                            Browse Services
-                          </button>
-                        </div>
+                        {renderPhotoActionButtons(true)}
                       </div>
                     )}
                   </div>
@@ -621,12 +663,7 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                           <button
                             key={alt.slug}
                             type="button"
-                            onClick={() => {
-                              setRedirectPaused(true);
-                              navigate(`/services/${alt.slug}?analysisId=${analysis.analysisId}`, {
-                                state: { analysis, previewUrl },
-                              });
-                            }}
+                            onClick={() => openAlternativeService(alt)}
                             className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-emerald-50 hover:bg-white/20 cursor-pointer"
                           >
                             {alt.name}
@@ -634,17 +671,29 @@ export default function RevoraLensSection({ onRedirectTriggered }) {
                         ))}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRedirectPaused(true);
-                          setChatOpen((v) => !v);
-                        }}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-200 hover:text-white cursor-pointer"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" />
-                        <span>{chatOpen ? 'Hide Assistant' : 'Ask Revora Assistant'}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-3">
+                        {selectedFile && (
+                          <button
+                            type="button"
+                            onClick={handleRetryPhoto}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-200 hover:text-white cursor-pointer"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            <span>Retry</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRedirectPaused(true);
+                            setChatOpen((v) => !v);
+                          }}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-200 hover:text-white cursor-pointer"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          <span>{chatOpen ? 'Hide Assistant' : 'Ask Revora Assistant'}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
