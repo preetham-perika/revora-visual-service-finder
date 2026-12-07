@@ -35,20 +35,20 @@ public class WebConfig implements WebMvcConfigurer {
     @Bean
     public RestClient geminiRestClient(RestClient.Builder builder) {
         int timeoutSeconds = properties.gemini() != null && properties.gemini().timeoutSeconds() > 0
-                ? Math.min(properties.gemini().timeoutSeconds(), 5)
-                : 5;
+                ? Math.min(properties.gemini().timeoutSeconds(), 9)
+                : 9;
+
+        String baseUrl = properties.gemini() != null && properties.gemini().baseUrl() != null
+                ? properties.gemini().baseUrl()
+                : "https://generativelanguage.googleapis.com/v1beta";
 
         HttpClient httpClient = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
+                .version(baseUrl.startsWith("https://") ? HttpClient.Version.HTTP_2 : HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(3))
                 .build();
 
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
-
-        String baseUrl = properties.gemini() != null && properties.gemini().baseUrl() != null
-                ? properties.gemini().baseUrl()
-                : "https://generativelanguage.googleapis.com/v1beta";
 
         return builder
                 .baseUrl(baseUrl)

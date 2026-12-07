@@ -57,7 +57,7 @@ class RevoraLensFailoverIntegrationTest {
                 }
                 """;
 
-        wireMock.stubFor(WireMock.post(urlPathEqualTo("/models/gemini-3.1-flash-lite:generateContent"))
+        wireMock.stubFor(WireMock.post(urlPathEqualTo("/models/gemini-flash-lite-latest:generateContent"))
                 .willReturn(aResponse()
                         .withStatus(200)
                         .withHeader("Content-Type", "application/json")
@@ -73,6 +73,6 @@ class RevoraLensFailoverIntegrationTest {
                 .andExpect(jsonPath("$.matchedService.slug").value("plumbing"));
 
         wireMock.verify(1, postRequestedFor(urlPathEqualTo("/models/gemini-3.5-flash-lite:generateContent")));
-        wireMock.verify(1, postRequestedFor(urlPathEqualTo("/models/gemini-3.1-flash-lite:generateContent")));
+        wireMock.verify(1, postRequestedFor(urlPathEqualTo("/models/gemini-flash-lite-latest:generateContent")));
     }
 }

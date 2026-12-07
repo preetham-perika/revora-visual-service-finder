@@ -96,9 +96,6 @@ public class GeminiVisionService {
     private VisionClassificationResult callGeminiVision(byte[] imageBytes, String mimeType, String userHint) throws Exception {
         String base64Image = Base64.getEncoder().encodeToString(imageBytes);
         String catalogSummary = buildCatalogPromptSummary();
-        String model = properties.gemini().model() != null && !properties.gemini().model().isBlank()
-                ? properties.gemini().model()
-                : "gemini-3.5-flash-lite";
 
         String prompt = """
                 You are Revora Lens, the visual diagnostic AI for THE REVORA (Home Services in Hyderabad).
@@ -158,9 +155,6 @@ public class GeminiVisionService {
 
     private VisionClassificationResult callGeminiTextClassification(String userQuery) throws Exception {
         String catalogSummary = buildCatalogPromptSummary();
-        String model = properties.gemini().model() != null && !properties.gemini().model().isBlank()
-                ? properties.gemini().model()
-                : "gemini-3.5-flash-lite";
 
         String prompt = """
                 You are Revora Lens, the diagnostic AI for THE REVORA (Home Services in Hyderabad).
@@ -226,7 +220,7 @@ public class GeminiVisionService {
     private VisionClassificationResult executeJsonClassification(List<Map<String, Object>> parts) throws Exception {
         String primaryModel = properties.gemini().model() != null && !properties.gemini().model().isBlank()
                 ? properties.gemini().model()
-                : "gemini-3.5-flash-lite";
+                : "gemini-flash-lite-latest";
 
         List<String> modelChain = buildModelFallbackChain(primaryModel);
 
@@ -284,8 +278,8 @@ public class GeminiVisionService {
         models.add(primaryModel);
         // Only add production Gemini failover chain when not running a test-specific model like gemini-2.0-flash in WireMock
         if (!"gemini-2.0-flash".equals(primaryModel)) {
-            models.add("gemini-3.1-flash-lite");
             models.add("gemini-flash-lite-latest");
+            models.add("gemini-3.5-flash-lite");
         }
         return new ArrayList<>(models);
     }
@@ -302,7 +296,7 @@ public class GeminiVisionService {
     private String callGeminiText(String systemContext, String userMessage) throws Exception {
         String model = properties.gemini().model() != null && !properties.gemini().model().isBlank()
                 ? properties.gemini().model()
-                : "gemini-3.5-flash-lite";
+                : "gemini-flash-lite-latest";
 
         Map<String, Object> requestBody = Map.of(
                 "contents", List.of(

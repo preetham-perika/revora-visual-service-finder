@@ -37,8 +37,8 @@ const STATUS_LABELS = {
   AI_FAILURE: 'Service Notice',
 };
 
-const MAX_UPLOAD_DIMENSION = 1280;
-const SKIP_COMPRESSION_BYTES = 350 * 1024; // 350 KB
+const MAX_UPLOAD_DIMENSION = 960;
+const SKIP_COMPRESSION_BYTES = 120 * 1024; // 120 KB
 
 async function compressImageIfNeeded(file) {
   if (!file || file.size <= SKIP_COMPRESSION_BYTES || !file.type?.startsWith('image/')) {
